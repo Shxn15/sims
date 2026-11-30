@@ -97,6 +97,12 @@ static func get_template(gender: int) -> Dictionary:
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	# Automatische Detailstufen (LOD): entfernte Figuren (Fußgänger, Badegäste) mit viel weniger Dreiecken
+	var im := ImporterMesh.new()
+	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, null, "", mesh.surface_get_format(0))
+	im.generate_lods(25.0, 60.0, [])
+	if im.get_surface_lod_count(0) > 0:
+		mesh = im.get_mesh()
 	var skin := Skin.new()
 	for i in range(globals.size()):
 		skin.add_bind(i, globals[i].affine_inverse())

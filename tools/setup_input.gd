@@ -70,7 +70,7 @@ func _init() -> void:
 	# Spielstände & Einstellungen unter %APPDATA%/ProjektLeben (Windows) bzw. ~/.local/share/ProjektLeben
 	ProjectSettings.set_setting("application/config/use_custom_user_dir", true)
 	ProjectSettings.set_setting("application/config/custom_user_dir_name", "ProjektLeben")
-	ProjectSettings.set_setting("application/config/version", "0.2.0")
+	ProjectSettings.set_setting("application/config/version", "0.3.0")
 	ProjectSettings.set_setting("application/config/description", "Lebenssimulation im Cartoon-Stil – Prototyp")
 	var err := ProjectSettings.save()
 	print("Projekteinstellungen gespeichert: ", error_string(err))

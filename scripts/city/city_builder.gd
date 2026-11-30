@@ -332,7 +332,7 @@ func set_lit(level: float) -> void:
 	RenderingServer.global_shader_parameter_set("city_night", level)
 	for nl in _neon_labels:
 		var base: Color = nl[1]
-		var boost := 1.0 + level * 1.6
+		var boost := 1.0 + level * 0.7
 		(nl[0] as Label3D).modulate = Color(base.r * boost, base.g * boost, base.b * boost, 1.0)
 
 

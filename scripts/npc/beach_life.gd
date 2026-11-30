@@ -78,7 +78,7 @@ func _spawn(spec: Dictionary) -> void:
 	g.mesh.skin = tpl["skin"]
 	g.mesh.material_override = NpcTemplate.material()
 	g.mesh.layers = 1 | 2
-	g.mesh.visibility_range_end = 95.0
+	g.mesh.visibility_range_end = 85.0
 	g.mesh.visibility_range_end_margin = 8.0
 	g.skel.add_child(g.mesh)
 	g.mesh.skeleton = NodePath("..")
@@ -197,7 +197,7 @@ func _process(delta: float) -> void:
 		_lod_timer = 0.4
 		for g in guests:
 			var d := g.global_position.distance_to(cam)
-			var lvl := 2 if d < 45.0 else (1 if d < 95.0 else 0)
+			var lvl := 2 if d < 35.0 else (1 if d < 85.0 else 0)
 			if lvl != g.detail:
 				g.detail = lvl
 				g.visible = lvl > 0

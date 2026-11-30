@@ -312,6 +312,9 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		thrust = throttle_in * float(_ph["thrust"]) - brake_in * float(_ph["reverse"])
 		if forward_speed > 0.5 and brake_in > 0.05:
 			thrust = -brake_in * float(_ph["thrust"]) * 0.6     # bremsen durch Rückwärtsschub
+		if full_stop:
+			# beim Aussteigen: Fahrt in jeder Richtung aufheben
+			thrust = -clampf(forward_speed / 3.0, -1.0, 1.0) * float(_ph["thrust"]) * 0.6
 		if not jet_in:
 			thrust *= 0.3 if wet == 0 else 0.6
 	# Schub auf Höhe des Schwerpunkts ansetzen (sonst stellt sich der Jetski auf)

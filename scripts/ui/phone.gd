@@ -16,7 +16,6 @@ const APPS: Array[Dictionary] = [
 	{"id": "contacts", "name": "Kontakte", "color": Color(0.35, 0.65, 0.95), "glyph": "K", "enabled": true},
 	{"id": "car", "name": "Auto", "color": Color(0.18, 0.72, 0.82), "glyph": "A", "enabled": true},
 	{"id": "bank", "name": "Bank", "color": Color(0.3, 0.72, 0.45), "glyph": "€", "enabled": false},
-	{"id": "camera", "name": "Kamera", "color": Color(0.55, 0.5, 0.7), "glyph": "O", "enabled": false},
 ]
 
 var world: Node
@@ -648,7 +647,7 @@ func _build_contacts() -> void:
 			street = String(nh.get("road_name", ""))
 		_section(list, "NACHBARN · FAMILIE SOMMER")
 		for p in world.neighbors:
-			_contact_card(list, p, ("Wohnt im %s" % street) if street != "" else "")
+			_contact_card(list, p, ("Wohnt %s" % Navigation.street_phrase(street)) if street != "" else "")
 	_select_item(clampi(keep, 0, maxi(0, _items.size() - 1)))
 
 
@@ -691,7 +690,7 @@ func _car_status() -> String:
 		return "Du sitzt gerade in deinem Auto."
 	var near: Dictionary = world.city.plan.net.nearest(car.global_position)
 	var street := (near["edge"] as RoadNetwork.REdge).name if not near.is_empty() and float(near["dist"]) < 20.0 else ""
-	var where := ("Parkt in der %s" % street) if street != "" else "Parkt"
+	var where := ("Parkt %s" % Navigation.street_phrase(street)) if street != "" else "Parkt"
 	if car.sunk:
 		where = "Liegt im Meer"
 	return "%s · %s entfernt" % [where, Navigation.format_distance(p.global_position.distance_to(car.global_position))]

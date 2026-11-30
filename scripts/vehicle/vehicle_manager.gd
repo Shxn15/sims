@@ -200,7 +200,7 @@ func request_home_car() -> String:
 		return "Hier in der Nähe ist kein freier Platz am Straßenrand."
 	delivery_spot = spot
 	delivery_left = clampf(2.0 + home_car.global_position.distance_to(spot["pos"]) / 400.0, 2.0, 5.0) if home_car else 2.5
-	return "Dein %s ist unterwegs und parkt gleich in der %s." % [home_car.vehicle_title() if home_car else "Auto", spot["street"]]
+	return "Dein %s ist unterwegs und parkt gleich %s." % [home_car.vehicle_title() if home_car else "Auto", Navigation.street_phrase(spot["street"])]
 
 
 func _deliver() -> void:
@@ -228,7 +228,7 @@ func _deliver() -> void:
 	home_car.set_active(true)
 	home_car.place((spot["pos"] as Vector3) + Vector3(0, 0.12, 0), spot["yaw"])
 	var d := player.global_position.distance_to(spot["pos"]) if player else 0.0
-	home_car_delivered.emit("Dein Auto parkt am Straßenrand: %s, %s entfernt." % [spot["street"], Navigation.format_distance(d)])
+	home_car_delivered.emit("Dein Auto parkt am Straßenrand %s (%s entfernt)." % [Navigation.street_phrase(spot["street"]), Navigation.format_distance(d)])
 	Game.play_sfx("car_door_close", spot["pos"], -6.0)
 
 

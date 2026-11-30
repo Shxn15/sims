@@ -7,8 +7,13 @@ extends Node3D
 const GRID := 160
 const CELL := 3.2
 const FAR := 7000.0
+## Weit weg von der Küste (Stadt, Sonnenberg) reicht ein grobes Gitter: Wellen sind von dort nicht zu sehen.
+const COARSE_GRID := 32
+const COARSE_FROM := 240.0
 
 var _mi: MeshInstance3D
+var _dense: ArrayMesh
+var _coarse: ArrayMesh
 var _mat: ShaderMaterial
 var _surf: AudioStreamPlayer3D
 
@@ -26,7 +31,9 @@ func _ready() -> void:
 	_mat.set_shader_parameter("wave_fade_end", half - 12.0)
 	_mi = MeshInstance3D.new()
 	_mi.name = "Wasser"
-	_mi.mesh = _build_mesh()
+	_dense = _build_mesh(GRID)
+	_coarse = _build_mesh(COARSE_GRID)
+	_mi.mesh = _dense
 	_mi.material_override = _mat
 	_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_mi.custom_aabb = AABB(Vector3(-FAR, -4.0, -FAR), Vector3(FAR * 2.0, 8.0, FAR * 2.0))
@@ -43,18 +50,19 @@ func _ready() -> void:
 		_surf.play()
 
 
-func _build_mesh() -> ArrayMesh:
+func _build_mesh(grid: int) -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var indices := PackedInt32Array()
 	var half := GRID * CELL * 0.5
-	var row := GRID + 1
+	var cell := half * 2.0 / grid
+	var row := grid + 1
 	for j in range(row):
 		for i in range(row):
-			verts.append(Vector3(-half + i * CELL, 0.0, -half + j * CELL))
+			verts.append(Vector3(-half + i * cell, 0.0, -half + j * cell))
 			normals.append(Vector3.UP)
-	for j in range(GRID):
-		for i in range(GRID):
+	for j in range(grid):
+		for i in range(grid):
 			var a := j * row + i
 			indices.append_array([a, a + 1, a + row + 1, a, a + row + 1, a + row])
 	# Ränder bis zum Horizont (flach)
@@ -88,8 +96,13 @@ func _process(delta: float) -> void:
 	if cam == null:
 		return
 	var c := cam.global_position
-	var snap := CELL * 2.0
 	var half := GRID * CELL * 0.5
+	var coarse := CityLayout.QUAY_Z - 8.0 - c.z > COARSE_FROM
+	var want := _coarse if coarse else _dense
+	if _mi.mesh != want:
+		_mi.mesh = want
+	# auf Gitterweite einrasten (sonst "wandern" die Wellen mit der Kamera)
+	var snap := half * 2.0 / COARSE_GRID if coarse else CELL * 2.0
 	var cz := maxf(snappedf(c.z, snap), CityLayout.QUAY_Z - 8.0 + half - 40.0)
 	_mi.global_position = Vector3(snappedf(c.x, snap), 0.0, cz)
 	if _surf:

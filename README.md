@@ -1,24 +1,31 @@
-# Projekt Leben – Lebenssimulation (Version 0.2)
+# Projekt Leben – Lebenssimulation (Version 0.3)
 
 Eine Lebenssimulation im freundlichen Cartoon-Stil (inspiriert von Sims und GTA), gebaut mit der
-**Godot Engine 4.7.2**. In Version 0.2 erstellst du deinen eigenen Haushalt im Charakter-Editor,
-lebst mit mehreren Figuren im Stadtviertel **Sonnental**, nimmst über das **Smartphone** einen Job an
-und arbeitest im Fastfood-Restaurant **„Sonnen-Burger“**. Der Spielstand wird lokal gespeichert.
+**Godot Engine 4.7.2**. Version 0.3 erweitert die Stadt Sonnental im Süden um das Strandviertel
+**„Sonnenstrand“** im Miami-/L.A.-Stil: breiter Sandstrand mit Badegästen, Palmenpromenade,
+Ozean-Boulevard mit Art-déco-Hotels, Yachthafen und ein großes Meer, auf dem man mit **Yachten und
+Jetskis** fahren kann. Dazu kommen **vier Autotypen**, **umfahrbare Laternen und Bäume**, die
+**Auto-App** (Auto zu sich rufen) und die **Kontakte-App** für Treffen: eingeladene Figuren folgen dir,
+fahren im Auto mit, kommen mit an Bord der Yacht und sitzen hinten auf dem Jetski.
 
-![Gastraum des Sonnen-Burgers](docs/screenshots/dining.jpg)
+![Sonnenstrand mit Badegästen](docs/screenshots/beach.jpg)
 
-| Charakter-Editor | Hauptmenü | Smartphone mit Job-App |
+| Ozean-Boulevard | Ozean-Boulevard bei Nacht | Palmenpromenade |
 |---|---|---|
-| ![Editor](docs/screenshots/creator.jpg) | ![Menü](docs/screenshots/menu.jpg) | ![Handy](docs/screenshots/phone.jpg) |
-| **Burger belegen** | **Sonnen-Burger von außen** | **Haushalt im HUD** |
-| ![Küche](docs/screenshots/kitchen.jpg) | ![Restaurant](docs/screenshots/restaurant.jpg) | ![HUD](docs/screenshots/hud.jpg) |
+| ![Boulevard](docs/screenshots/boulevard.jpg) | ![Nacht](docs/screenshots/boulevard_night.jpg) | ![Promenade](docs/screenshots/promenade.jpg) |
+| **Yachthafen** | **Zu zweit auf dem Jetski** | **Mit Gästen auf der Yacht** |
+| ![Hafen](docs/screenshots/harbor.jpg) | ![Jetski](docs/screenshots/jetski_duo.jpg) | ![Yacht](docs/screenshots/yacht_party.jpg) |
+| **Treffen: Freunde begleiten dich** | **Kontakte-App** | **Auto-App** |
+| ![Treffen](docs/screenshots/meeting.jpg) | ![Kontakte](docs/screenshots/phone_contacts.jpg) | ![Auto-App](docs/screenshots/phone_car.jpg) |
+| **Mitfahrer im Familienvan** | **Laterne umgefahren** | **Karte mit Strandviertel** |
+| ![Mitfahrer](docs/screenshots/car_passengers.jpg) | ![Umfahren](docs/screenshots/knock.jpg) | ![Karte](docs/screenshots/worldmap.jpg) |
 
 ---
 
 ## Spiel starten (Windows)
 
 1. ZIP herunterladen und entpacken:
-   - aus dem Chat (`ProjektLeben-v0.2-Windows.zip`), **oder**
+   - aus dem Chat (`ProjektLeben-v0.3-Windows.zip`), **oder**
    - auf GitHub unter **Actions → Windows-Build → neuester Lauf → Artifacts → `ProjektLeben-Windows`**
      (wird bei jedem Push automatisch gebaut und getestet).
 2. `ProjektLeben.exe` starten.
@@ -30,21 +37,25 @@ und arbeitest im Fastfood-Restaurant **„Sonnen-Burger“**. Der Spielstand wir
 
 **Spielstand:** wird automatisch gespeichert (alle 2 Minuten, beim Verlassen und beim Schließen des
 Fensters) und zusätzlich mit **F5** bzw. im Pausemenü. Ort: `%APPDATA%\ProjektLeben\spielstand.json`.
+Spielstände aus Version 0.2 werden übernommen (Haushalt, Geld, Jobs); die Figuren starten wieder zu Hause.
 
 ## Steuerung
 
 | Taste | Aktion |
 |---|---|
-| **W A S D** | Laufen / Auto fahren (Pfeiltasten sind fürs Handy reserviert) |
-| **Pfeiltaste hoch** | **Smartphone** öffnen |
+| **W A S D** | Laufen / Schwimmen / Auto, Yacht und Jetski fahren (Pfeiltasten sind fürs Handy reserviert) |
+| **F** | Ein-/Aussteigen: **Auto, Yacht, Jetski** (auf offenem Meer: ins Wasser springen; im Wasser: wieder aufsteigen) |
+| **Pfeiltaste hoch** | **Smartphone** öffnen (Apps: Jobs, Kontakte, Auto) |
 | Im Handy: **Pfeiltasten** / Maus · **Enter** / Klick | App bzw. Eintrag wählen · öffnen/ausführen |
 | Im Handy: **Rücktaste** · **Pfeil runter** / **Esc** | zurück · Handy weglegen |
 | **Tab** | Zwischen den Figuren des Haushalts wechseln |
 | **E** | Interagieren: Türen, Stempeluhr, Kasse, Küchenstationen, Tablett, Tische |
 | **1 – 7** | Auswahl in der Küche (Getränk, Eissorte, Burger-Zutaten) |
 | **Rücktaste** | Küchen-Minispiel abbrechen |
-| **Shift** · **Leertaste** · **C** | Sprinten · Springen/Klettern (im Auto: Handbremse) · Ducken |
-| **F** · **H** · **L** | Ins Auto ein-/aussteigen · Hupe · Autolicht |
+| **Shift** | Sprinten (auch beim Schwimmen) |
+| **Leertaste** | Springen/Klettern · im Wasser: auf Steg/Kaimauer klettern · im Auto: Handbremse |
+| **C** | Ducken |
+| **H** · **L** | Hupe/Schiffshorn · Licht |
 | **M** | Karte (Klick = Wegpunkt) |
 | **Maus ziehen** · **Mausrad** | Kamera drehen · Zoom |
 | **T** · **Shift+T** | Zeit +1 Stunde · Zeitraffer an/aus |
@@ -53,62 +64,98 @@ Fensters) und zusätzlich mit **F5** bzw. im Pausemenü. Ort: `%APPDATA%\Projekt
 | **F1** · **F3** · **F11** | Hilfe · FPS-Anzeige · Vollbild |
 | **Esc** | Pausemenü (Speichern, Haushalt bearbeiten, Grafik, Hauptmenü, Beenden) |
 
+## Neu in Version 0.3
+
+### Strandviertel „Sonnenstrand“ (Miami/L.A.-Stil)
+- Die Stadt wächst nach **Süden**: über die **Südstraße** (Verlängerung) oder die Ringstraße geht es
+  hinunter zur **Flamingoallee** und zum **Ozean-Boulevard** direkt am Meer.
+- **Ozean-Boulevard** mit Mittelstreifen voller Palmen, pastellfarbenen **Art-déco-Hotels** mit
+  Neon-Schriftzügen (nachts leuchtend), Hochhäusern, Strandvillen, Cafés und Läden.
+- **Palmenpromenade** – eine Fußgängerzone nach dem Vorbild der Lincoln Road in Miami Beach:
+  Palmen-Inseln, pinke Bänke, orange Sonnenschirme, Zebra-Pflaster, weiße moderne Gebäude.
+- **Strandpromenade** mit Wellenpflaster, Laternen und Bänken; Holzstege führen über den Sand.
+- Sehr viele **Palmen** (drei Sorten) entlang der Straßen, am Strand und an der Promenade.
+
+### Strand, Meer & Schwimmen
+- Langer **Sandstrand** mit **Sonnenliegen**, Sonnenschirmen, bunten **Strandtüchern**,
+  Rettungsschwimmer-Türmen, Strandbar, Duschen, Beachvolleyball und Jetski-Verleih.
+- **160 Badegäste**: liegen auf Liegen und Handtüchern, sonnen sich, spielen Volleyball, spazieren am
+  Wasser, stehen in den Wellen und schwimmen im Meer.
+- Großes **Meer** bis zum Horizont mit Wellen, Schaum an der Brandung, Meeresrauschen und
+  Tiefenfärbung. Man kann ins Wasser laufen und **schwimmen** (Shift = schneller); mit der Leertaste
+  klettert man auf Stege und Kaimauern.
+- Autos, die ins Meer fahren, gehen unter (aussteigen und an Land schwimmen).
+
+### Boote: Yachten und Jetskis
+- **Yachthafen** im Westen mit Stegen, Kaimauer, Hafenmeister-Haus und Leuchtturm: **Yachten** liegen
+  an den Stegen, **Jetskis** am Jetski-Steg – und weitere Jetskis **am Strand** geparkt.
+- Mit **F** einsteigen (Yacht: an Bord gehen und ans Steuer; Jetski: aufsitzen) und mit **W A S D** über
+  das Meer fahren. Eigene Wasserphysik mit Auftrieb an mehreren Rumpfpunkten, Wellen, Gleitfahrt,
+  Schräglage in Kurven (Jetski), Bugwelle und Gischt, Motorsounds und Schiffshorn (**H**).
+- Auf offenem Meer **F**: ins Wasser springen; schwimmend mit **F** wieder auf den Jetski/die Yacht.
+
+### Neue Autos
+- Vier Typen: **Kleinwagen**, **Sportwagen** (schnell, tief, Heckspoiler), **Pickup-Truck**
+  (hoch, Ladefläche) und **Familienvan** (vier Sitze, Schiebe-Optik). Jeder Typ hat eigene Fahrwerte
+  (Beschleunigung, Höchstgeschwindigkeit, Gewicht, Lenkung) und eigene Motorsounds.
+- Die Autos stehen in der ganzen Stadt auf Parkplätzen, Einfahrten und im Parkhaus.
+
+### Umfahren: Laternen, Bäume und Palmen
+- **Straßenlaternen**, **Bäume** und **Palmen** kann man mit dem Auto **umfahren**: sie kippen
+  physikalisch um, das Auto wird nur etwas abgebremst (mit Geräusch). Nach einer Weile stehen sie
+  wieder (abseits des Blickfelds).
+
+### Smartphone: Auto-App
+- **„Zu mir rufen“**: Dein Standardauto wird gebracht und **immer am Straßenrand** in deiner Nähe
+  geparkt (freier Platz auf der Fahrbahn, rechts außen). Das Handy sagt, in welcher Straße es steht.
+- **„Route zum Auto“** setzt das Navi; das Auto ist auf Minimap und Karte markiert.
+- In einem anderen Auto sitzend: **„Als Standardauto speichern“** (z. B. einen Sportwagen).
+
+### Smartphone: Kontakte & Treffen
+- Die **Kontakte-App** zeigt die Figuren deines **Haushalts** und der Nachbarsfamilie **Sommer**
+  (Sophie, Jonas und Luca – sie wohnen in einer Strandvilla im neuen Viertel und leben ihren eigenen
+  Alltag).
+- Kontakt anklicken → **„Zum Treffen einladen“**: Die Figur kommt zu dir und **begleitet dich**
+  (läuft, rennt, schwimmt hinterher). Mehrere Figuren gleichzeitig möglich.
+- Begleiter **steigen mit ein**: im Auto auf den **Beifahrersitz** bzw. die Rückbank, auf der Yacht an
+  Bord (Sitzbank am Heck), auf dem Jetski **hinten aufsitzen** (hält sich am Fahrer fest).
+  Steigst du aus, steigen sie auch aus.
+- **„Verabschieden“** bzw. **„Treffen beenden“** schickt sie wieder ihrer Wege.
+
 ## Neu in Version 0.2
 
-### Charakter-Editor (wie in Sims)
-- Statt Mann/Frau: **eigene Figuren gestalten** – Name, Körperform (maskulin/feminin),
-  **Größe**, **Statur** (schlank ↔ kräftig), **Muskeln**, **Hautfarbe**.
-- **8 Frisuren** (Kurz, Pferdeschwanz, Bob, Lang, Locken, Dutt, Glatze, Stoppeln), **Haarfarbe** und
-  **Augenfarbe** (Farbfelder oder eigene Farbe), **Bart** (Schnurrbart/Vollbart), **Brille**.
-- **Kleidung:** Oberteil (T-Shirt, Langarm, Top, Hemd, Kleid), Hose/Shorts/Rock, Schuhe – jeweils mit Farbe.
-- Live-Vorschau auf der Bühne (mit der Maus drehen, Gesichts-Ansicht), Zufallsknopf für Aussehen und Namen.
-- **Haushalt mit bis zu 6 Figuren**; später im Pausemenü unter „Haushalt bearbeiten“ änderbar
-  (Geld, Job und Position bleiben erhalten).
+- **Charakter-Editor** wie in Sims: Körperform, Größe, Statur, Muskeln, Hautfarbe, 8 Frisuren,
+  Haar-/Augenfarbe, Bart, Brille, Kleidung mit Farben; **Haushalt mit bis zu 6 Figuren**.
+- **Mehrere Figuren** gleichzeitig in der Stadt (**Tab** wechselt), die anderen handeln selbstständig
+  (Arbeit, Park, Innenstadt, schlafen). Jede Figur hat eigenes Geld und einen eigenen Job.
+- **Smartphone mit Job-App** und der Job als Servicekraft im Fastfood-Restaurant **„Sonnen-Burger“**:
+  einstempeln, Bestellung an der Kasse aufnehmen, Getränke zapfen, Burger belegen, Pommes frittieren,
+  Softeis, servieren, Geld am Tisch abholen.
+- **Spielstand lokal** (JSON) mit Hauptmenü „Weiterspielen“/„Neues Spiel“.
 
-### Mehrere Figuren
-- Alle Figuren leben gleichzeitig in der Stadt. **Tab** wechselt die gesteuerte Figur.
-- Die anderen handeln selbstständig (KI): gehen zur Arbeit und verdienen dort Geld, spazieren durch den
-  Park oder die Innenstadt, schauen beim Sonnen-Burger vorbei, gehen abends nach Hause und schlafen.
-  Man trifft sie in der Stadt (Namensschild), sie stehen auf Minimap und Karte.
-- **Jede Figur hat ihren eigenen Kontostand und Job** (Startkapital 250 €). Das HUD zeigt Name, Geld,
-  Job und eine Haushaltsliste mit den Tätigkeiten der anderen.
+| Charakter-Editor | Gastraum des Sonnen-Burgers | Burger belegen |
+|---|---|---|
+| ![Editor](docs/screenshots/creator.jpg) | ![Gastraum](docs/screenshots/dining.jpg) | ![Küche](docs/screenshots/kitchen.jpg) |
 
-### Smartphone & Job-App
-- **Pfeiltaste hoch** holt das Handy hervor (Uhrzeit, Kontostand, App-Raster). Apps wählt man mit den
-  Pfeiltasten oder der Maus. Vorerst funktioniert die **Job-App**; weitere Apps sind als „bald“ markiert.
-- Job-App: Stellenangebote ansehen, **Job annehmen**, **kündigen**, **Route zum Arbeitsplatz** (Navi).
+<details>
+<summary>Der Job im Sonnen-Burger Schritt für Schritt</summary>
 
-### Fastfood-Restaurant „Sonnen-Burger“
-An der Ecke Parkring/Südstraße, gegenüber vom Park: Glasfront mit Schiebetür, Theke mit Kasse und
-Tablett-Ausgabe, Küchenzeile mit **Fritteuse, Grill, Warmhaltefach, Burger-Station, Getränkespender und
-Softeis-Maschine**, Bestell-Bildschirm, Menütafeln, 6 Tische, Tablett-Rückgabe mit Abfall, Stempeluhr,
-Kühlung und Lager, Vorplatz mit Sonnenschirmen, Parkplatz und Werbepylon.
-
-### Der Job (Servicekraft)
 1. Job in der Job-App annehmen, zum Restaurant gehen und an der **Stempeluhr** (neben dem Durchgang
    zur Küche) **einstempeln** – die Figur trägt dann Uniform mit Mütze.
 2. Gäste kommen herein und stellen sich an. An der **Kasse** mit **E** die **Bestellung aufnehmen**.
    Die Bestellung erscheint als Zettel rechts im HUD und auf dem Küchen-Bildschirm, das Tablett liegt
    an der Ausgabe.
 3. In der Küche zubereiten:
-   - **Getränke:** Sorte wählen (1–3), **E gedrückt halten** und im **grünen Bereich** loslassen
-     (zu wenig oder übergelaufen mögen die Gäste nicht).
-   - **Burger:** Pattys auf den **Grill** legen, wenn sie braun sind ins **Warmhaltefach** (nicht
-     verbrennen lassen!). An der Burger-Station mit **1–7** in der richtigen Reihenfolge belegen:
-     Brötchen, Patty, Käse, Salat, Tomate, Bacon, Brötchen (das HUD zeigt das Rezept).
+   - **Getränke:** Sorte wählen (1–3), **E gedrückt halten** und im **grünen Bereich** loslassen.
+   - **Burger:** Pattys auf den **Grill**, wenn sie braun sind ins **Warmhaltefach** (nicht verbrennen
+     lassen!). An der Burger-Station mit **1–7** in der richtigen Reihenfolge belegen.
    - **Pommes:** in die Fritteuse, nach ein paar Sekunden goldbraun abfüllen.
    - **Eis:** Sorte wählen und wie beim Getränk zapfen.
-4. Jedes Teil mit **E** auf das **Tablett** legen. Ist es komplett, das Tablett nehmen und **zum Tisch**
-   der Gäste bringen (der Tisch ist markiert) – **E** serviert.
-5. Die Gäste essen, **räumen ihr Tablett selbst zur Rückgabe** und lassen **Geld auf dem Tisch** liegen.
-6. **Geld am Tisch abholen** – es wird dem Konto der Figur gutgeschrieben (Rechnung + Trinkgeld; schnell
-   und richtig serviert gibt es mehr). Zu lange Wartezeiten verärgern die Gäste.
-7. An der Stempeluhr **ausstempeln** (liegengebliebenes Geld wird dabei eingesammelt).
+4. Jedes Teil mit **E** auf das **Tablett** legen, dann das Tablett **zum markierten Tisch** bringen.
+5. Die Gäste essen, räumen ab und lassen **Geld auf dem Tisch** liegen – abholen (Rechnung + Trinkgeld).
+6. An der Stempeluhr **ausstempeln**.
 
-### Weiteres
-- **Spielstand lokal** (JSON): Haushalt, Aussehen, Kontostände, Jobs, Positionen, Uhrzeit und Tag.
-  Hauptmenü mit „Weiterspielen“ und „Neues Spiel“.
-- Steuerung: Laufen und Fahren nur noch mit **W A S D**, die Pfeiltasten gehören dem Handy.
+</details>
 
 ## Was schon vorher da war
 

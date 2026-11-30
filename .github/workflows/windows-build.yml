@@ -1,7 +1,7 @@
 name: Windows-Build
 
 # Baut bei jedem Push automatisch die Windows-.exe (Download unter "Actions" -> Lauf -> Artifacts).
-# Bei einem Versions-Tag (z.B. v0.2) wird zusätzlich ein GitHub-Release mit ZIP erstellt.
+# Bei einem Versions-Tag (z.B. v0.3) wird zusätzlich ein GitHub-Release mit ZIP erstellt.
 on:
   push:
     branches: ["**"]
@@ -17,7 +17,7 @@ permissions:
 jobs:
   windows:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -50,7 +50,7 @@ jobs:
           chmod +x ~/godot-bin/godot
           ~/godot-bin/godot --headless --path . --import || true
 
-      - name: Tests (Bewegung, Auto, Karte, Fastfood-Job, Haushalt, Menü/Speichern)
+      - name: Tests (Bewegung, Auto, Karte, Fastfood-Job, Haushalt, Menü/Speichern, Boote, Treffen)
         run: |
           G="$HOME/godot-bin/godot --headless --path . --fixed-fps 60 --quit-after 40000"
           $G res://tests/test_runner.tscn
@@ -60,6 +60,8 @@ jobs:
           $G res://tests/restaurant_test.tscn
           $G res://tests/household_test.tscn
           $G res://tests/ui_flow_test.tscn
+          $G res://tests/boat_test.tscn
+          $G res://tests/meeting_test.tscn
 
       - name: Windows-Export
         run: |

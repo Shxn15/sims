@@ -357,4 +357,5 @@ func activity_of(p: Player) -> String:
 func distance_text(p: Player) -> String:
 	if player == null:
 		return ""
-	return Navigation.format_distance(player.global_position.distance_to(p.global_position))
+	var d := player.global_position.distance_to(p.global_position)
+	return "bei dir" if d < 12.0 else Navigation.format_distance(d) + " entfernt"

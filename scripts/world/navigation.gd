@@ -206,6 +206,18 @@ func _fwd(i: int, dist: float) -> Vector3:
 	return route[j]
 
 
+## Straßenname mit passender Präposition: "am Lindenweg", "in der Strandallee", "am Ozean-Boulevard".
+static func street_phrase(street: String) -> String:
+	var l := street.to_lower()
+	if l.ends_with("allee") or l.ends_with("straße") or l.ends_with("gasse") or l.ends_with("promenade"):
+		return "in der " + street
+	if l.ends_with("weg") or l.ends_with("boulevard") or l.ends_with("ring") or l.ends_with("platz"):
+		return "am " + street
+	if l.begins_with("am ") or l.begins_with("an "):
+		return street
+	return "an der " + street
+
+
 static func format_distance(m: float) -> String:
 	if m >= 1000.0:
 		return ("%.1f km" % (m / 1000.0)).replace(".", ",")

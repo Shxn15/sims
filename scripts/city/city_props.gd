@@ -74,10 +74,10 @@ static func palm_types() -> Array:
 		var royal: bool = sp["royal"]
 		# --- Stamm entlang einer Kurve (x biegt sich leicht), Ringe als Farbbänder
 		var trunk := MeshBuilder.new()
-		var segs := 14
-		var sides := 8
-		var bark_a := Color(0.44, 0.34, 0.24) if not royal else Color(0.6, 0.59, 0.56)
-		var bark_b := Color(0.33, 0.25, 0.17) if not royal else Color(0.52, 0.51, 0.48)
+		var segs := 10
+		var sides := 7
+		var bark_a := Color(0.55, 0.39, 0.23) if not royal else Color(0.62, 0.6, 0.55)
+		var bark_b := Color(0.42, 0.29, 0.16) if not royal else Color(0.53, 0.51, 0.46)
 		var center := func(t: float) -> Vector3:
 			return Vector3(bend * t * t, h * t, 0.0)
 		for i in range(segs + 1):
@@ -102,14 +102,15 @@ static func palm_types() -> Array:
 				trunk.indices.append_array([i0, i0 + row + 1, i0 + 1, i0, i0 + row, i0 + row + 1])
 		var top: Vector3 = center.call(1.0)
 		var top_dir: Vector3 = (center.call(1.0) - center.call(0.97)).normalized()
-		# Kokosnüsse
+		# Kokosnüsse (Low-Poly)
 		if sp["nuts"]:
 			for n in range(4):
 				var a2 := TAU * n / 4.0 + 0.4
-				var np := top + Vector3(cos(a2) * 0.22, -0.28, sin(a2) * 0.22)
-				trunk.add_blob(Transform3D(Basis(), np), 0.15, Vector3.ONE, 900 + n, Color(0.45, 0.33, 0.18), MeshBuilder.MAT_PLAIN)
+				var np := top + Vector3(cos(a2) * 0.22, -0.36, sin(a2) * 0.22)
+				trunk.add_cylinder(Transform3D(Basis(), np), 0.1, 0.13, 0.12, 6, Color(0.45, 0.33, 0.18), MeshBuilder.MAT_PLAIN, 0.0, false, true)
+				trunk.add_cylinder(Transform3D(Basis(), np + Vector3(0, 0.12, 0)), 0.13, 0.06, 0.12, 6, Color(0.45, 0.33, 0.18), MeshBuilder.MAT_PLAIN, 0.0, true, false)
 		# --- Krone: Wedel als gefiederte, gebogene Blätter (beidseitig)
-		var crown := _palm_crown(top, top_dir, int(sp["fronds"]), float(sp["len"]), float(sp["droop"]), rng, 9, true)
+		var crown := _palm_crown(top, top_dir, int(sp["fronds"]), float(sp["len"]), float(sp["droop"]), rng, 7, true)
 		var far := _palm_crown(top, top_dir, int(sp["fronds"]) - 3, float(sp["len"]), float(sp["droop"]), rng, 3, false)
 		var tarr := trunk.get_arrays()
 		var tm := ArrayMesh.new()

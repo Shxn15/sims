@@ -136,6 +136,8 @@ func _breakdown() -> void:
 	var sub := {}
 	for n in groups["Deko"]:
 		var pre := String(n.name).split("_")[0]
+		if pre.begins_with("@"):
+			pre = pre.split("@")[1]     # anonyme Knoten nach Klasse zusammenfassen
 		if n.get_parent() and String(n.get_parent().name) == "Model":
 			pre = "Spielerfigur"
 		if not sub.has(pre):

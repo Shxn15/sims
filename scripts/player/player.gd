@@ -969,6 +969,7 @@ func _update_hint(delta: float) -> void:
 	if _hint_timer > 0.0:
 		return
 	_hint_timer = 0.12
+	_update_name_label()
 	var text := ""
 	if not controlled:
 		text = ""
@@ -1018,6 +1019,20 @@ func _state_hint() -> String:
 		State.DEAD:
 			text = ""
 	return text
+
+
+## Namensschild: nur für nicht gesteuerte Figuren; Begleiter beim Treffen in der Nähe ohne Schild
+## (sie stehen ja im HUD) – sonst überdecken die Schilder das Bild.
+func _update_name_label() -> void:
+	if _name_label == null:
+		return
+	var show := not controlled
+	if show and brain and brain.has_method("in_meeting") and brain.in_meeting():
+		var l: Player = brain.leader
+		show = l == null or l.global_position.distance_to(global_position) > 12.0
+	if show and state == State.VEHICLE:
+		show = false
+	_name_label.visible = show
 
 
 ## Am Boden (inkl. kurzer Schwebephase beim Treppensteigen).
@@ -1279,7 +1294,9 @@ func _physics_vehicle(delta: float) -> void:
 					v.full_stop = true
 					v.handbrake_in = absf(v.forward_speed) < 3.0
 					v.horn_in = false
-				if absf(v.forward_speed) < (1.2 if not v.is_boat() else 2.2) or (v is Car and (v as Car).sunk):
+				if absf(v.forward_speed) < (1.2 if not v.is_boat() else 1.4) or (v is Car and (v as Car).sunk):
+					# Ausstiegspunkt neu bestimmen: das Fahrzeug ist beim Abbremsen weitergerollt
+					_find_exit_point(v)
 					if door >= 0:
 						_next_vphase(VPhase.EXIT_OPEN)
 						Game.play_sfx("car_door_open", v.door_handle(door), -2.0)
@@ -1391,6 +1408,11 @@ func request_vehicle_exit() -> void:
 	var v := vehicle
 	if v == null or vphase != VPhase.DRIVE:
 		return
+	_find_exit_point(v)
+
+
+func _find_exit_point(v: Vehicle) -> void:
+	_v_exit_swim = false
 	for p in v.exit_points(vseat):
 		var pos: Vector3 = p
 		var ground := _ground_height_below(pos + Vector3.UP * 2.5, 6.0)

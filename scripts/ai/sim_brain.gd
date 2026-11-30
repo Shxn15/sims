@@ -151,7 +151,8 @@ func physics_step(delta: float) -> void:
 func _decide() -> void:
 	var d := player.data
 	var rest: Node = world.restaurant
-	if not neighbor and d and d.job == Jobs.FASTFOOD and rest and _work_time() and _rng.randf() < 0.75:
+	var near_work: bool = rest != null and player.global_position.distance_to(rest.front_point()) < 40.0
+	if not neighbor and d and d.job == Jobs.FASTFOOD and rest and _work_time() and (near_work or _rng.randf() < 0.8):
 		if rest.contains(player.global_position):
 			_start_work()
 		else:
@@ -547,6 +548,8 @@ func _try_board(v: Vehicle) -> void:
 	_board_vehicle = v
 	_board_seat = seat
 	_board_t = 0.0
+	_stuck_t = 0.0
+	_last_dist = INF
 	task = Task.BOARDING
 	activity = "Steigt bei %s ein" % leader.display_name()
 	player.refresh_collider()
@@ -585,7 +588,13 @@ func _step_boarding(delta: float) -> void:
 	var to := target - player.global_position
 	to.y = 0.0
 	var dist := to.length()
-	if dist < 1.6 or _board_t > 9.0 or (v is Boat and dist < 4.5):
+	# kein Fortschritt (z. B. Fahrzeug im Weg) -> trotzdem einsteigen
+	if dist > _last_dist - 0.01:
+		_stuck_t += delta
+	else:
+		_stuck_t = 0.0
+	_last_dist = dist
+	if dist < 2.6 or _board_t > 7.0 or _stuck_t > 1.0 or (v is Boat and dist < 4.5):
 		player.ai_move = Vector3.ZERO
 		player.enter_vehicle(v, _board_seat, true)
 		_board_vehicle = null
