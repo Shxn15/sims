@@ -52,6 +52,132 @@ static func tree_types() -> Array:
 	return types
 
 
+## Palmen: 0/1 Kokospalmen (gebogener Stamm, hängende Wedel, Kokosnüsse), 2 Königspalme (gerade).
+## Gleiche Schlüssel wie bei tree_types(); "top" = Kronenansatz (für umgefahrene Palmen).
+static func palm_types() -> Array:
+	if _cache.has("palms"):
+		return _cache["palms"]
+	var specs := [
+		{"h": 8.4, "bend": 1.5, "r0": 0.27, "r1": 0.17, "fronds": 11, "len": 3.7, "droop": 1.0, "nuts": true, "royal": false, "seed": 11},
+		{"h": 6.6, "bend": 2.2, "r0": 0.25, "r1": 0.16, "fronds": 10, "len": 3.3, "droop": 1.15, "nuts": true, "royal": false, "seed": 23},
+		{"h": 10.2, "bend": 0.2, "r0": 0.32, "r1": 0.24, "fronds": 13, "len": 3.5, "droop": 0.7, "nuts": false, "royal": true, "seed": 37},
+	]
+	var frond_mat := foliage_material(Color(0.16, 0.45, 0.16), Color(0.45, 0.72, 0.25))
+	frond_mat.set_shader_parameter("wind_strength", 0.012)
+	frond_mat.set_shader_parameter("translucency", 0.55)
+	var types: Array = []
+	for sp in specs:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = int(sp["seed"])
+		var h: float = sp["h"]
+		var bend: float = sp["bend"]
+		var royal: bool = sp["royal"]
+		# --- Stamm entlang einer Kurve (x biegt sich leicht), Ringe als Farbbänder
+		var trunk := MeshBuilder.new()
+		var segs := 14
+		var sides := 8
+		var bark_a := Color(0.44, 0.34, 0.24) if not royal else Color(0.6, 0.59, 0.56)
+		var bark_b := Color(0.33, 0.25, 0.17) if not royal else Color(0.52, 0.51, 0.48)
+		var center := func(t: float) -> Vector3:
+			return Vector3(bend * t * t, h * t, 0.0)
+		for i in range(segs + 1):
+			var t := float(i) / segs
+			var c: Vector3 = center.call(t)
+			var tan: Vector3 = (center.call(minf(t + 0.01, 1.0)) - center.call(maxf(t - 0.01, 0.0))).normalized()
+			var side := tan.cross(Vector3.BACK).normalized()
+			var fwd := side.cross(tan).normalized()
+			var r := lerpf(float(sp["r0"]), float(sp["r1"]), t) * (1.0 + 0.35 * exp(-t * 18.0))
+			var col := bark_a if i % 2 == 0 else bark_b
+			if royal and t > 0.86:
+				col = Color(0.38, 0.62, 0.3)       # grüner Kronenschaft
+				r *= 1.12
+			for k in range(sides + 1):
+				var a := TAU * k / sides
+				var dir := side * cos(a) + fwd * sin(a)
+				trunk.add_vertex(c + dir * r, dir, col, Vector2(a * r, h * t), Vector2(MeshBuilder.MAT_PLAIN, 0.0))
+		var row := sides + 1
+		for i in range(segs):
+			for k in range(sides):
+				var i0 := i * row + k
+				trunk.indices.append_array([i0, i0 + row + 1, i0 + 1, i0, i0 + row, i0 + row + 1])
+		var top: Vector3 = center.call(1.0)
+		var top_dir: Vector3 = (center.call(1.0) - center.call(0.97)).normalized()
+		# Kokosnüsse
+		if sp["nuts"]:
+			for n in range(4):
+				var a2 := TAU * n / 4.0 + 0.4
+				var np := top + Vector3(cos(a2) * 0.22, -0.28, sin(a2) * 0.22)
+				trunk.add_blob(Transform3D(Basis(), np), 0.15, Vector3.ONE, 900 + n, Color(0.45, 0.33, 0.18), MeshBuilder.MAT_PLAIN)
+		# --- Krone: Wedel als gefiederte, gebogene Blätter (beidseitig)
+		var crown := _palm_crown(top, top_dir, int(sp["fronds"]), float(sp["len"]), float(sp["droop"]), rng, 9, true)
+		var far := _palm_crown(top, top_dir, int(sp["fronds"]) - 3, float(sp["len"]), float(sp["droop"]), rng, 3, false)
+		var tarr := trunk.get_arrays()
+		var tm := ArrayMesh.new()
+		tm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, tarr)
+		types.append({"trunk": tm, "crown": crown, "crown_far": far, "trunk_mat": prop_material(), "crown_mat": frond_mat,
+			"height": h, "top": top})
+	_cache["palms"] = types
+	return types
+
+
+## Palmwedel rund um 'top'. segs = Abschnitte je Wedel, feathers = gezackte Fiederblätter.
+static func _palm_crown(top: Vector3, up: Vector3, count: int, length: float, droop: float, rng: RandomNumberGenerator,
+		segs: int, feathers: bool) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	for f in range(count):
+		var ang := TAU * f / count + rng.randf_range(-0.18, 0.18)
+		var out := Vector3(cos(ang), 0.0, sin(ang))
+		var rise := rng.randf_range(0.35, 0.8) - (0.5 if f % 3 == 0 else 0.0)
+		var len_f := length * rng.randf_range(0.82, 1.08)
+		var dr := droop * rng.randf_range(0.8, 1.2)
+		var side := out.cross(Vector3.UP).normalized()
+		var pts: Array[Vector3] = []
+		for i in range(segs + 1):
+			var t := float(i) / segs
+			# Bogen: erst nach oben/außen, dann hängend
+			var p := top + out * (len_f * t) + Vector3.UP * (len_f * (rise * t - dr * t * t * 0.9)) + up * 0.15
+			pts.append(p)
+		for side_sign: float in [-1.0, 1.0]:
+			for i in range(segs):
+				var t0 := float(i) / segs
+				var t1 := float(i + 1) / segs
+				var w0 := sin(PI * minf(t0 * 1.1, 1.0)) * 0.55 + 0.04
+				var w1 := sin(PI * minf(t1 * 1.1, 1.0)) * 0.55 + 0.04
+				if feathers and i % 2 == 1:
+					w1 *= 0.45     # gezackter Rand = Fiederung
+				var a := pts[i]
+				var b := pts[i + 1]
+				var lift := Vector3.UP * 0.08 * (1.0 - t0)
+				var ea := a + side * side_sign * w0 - Vector3.UP * 0.1 * w0 + lift
+				var eb := b + side * side_sign * w1 - Vector3.UP * 0.1 * w1
+				# Normale der Vorderseite passend zur Wicklung (a, b, eb) berechnen
+				var n := (eb - a).cross(b - a)
+				if n.length_squared() < 1e-10:
+					n = Vector3.UP
+				n = n.normalized()
+				var base := verts.size()
+				for v in [a, b, eb, ea]:
+					verts.append(v)
+					normals.append(n)
+				# Vorder- und Rückseite
+				indices.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
+				var base2 := verts.size()
+				for v in [a, b, eb, ea]:
+					verts.append(v)
+					normals.append(-n)
+				indices.append_array([base2, base2 + 2, base2 + 1, base2, base2 + 3, base2 + 2])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return m
+
+
 static func _shift(mesh: ArrayMesh, offset: Vector3) -> ArrayMesh:
 	return MeshFactory.merge([[mesh, Transform3D(Basis(), offset)]])
 

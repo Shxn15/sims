@@ -149,7 +149,7 @@ func _physics_process(delta: float) -> void:
 		return
 	var ppos := player.global_position
 	var driving := player.is_driving()
-	var car: Car = player.vehicle if driving else null
+	var car: Vehicle = player.vehicle if driving and not player.vehicle.is_boat() else null
 	var car_inv := car.global_transform.affine_inverse() if car else Transform3D()
 	var car_speed := absf(car.forward_speed) if car else 0.0
 	for npc in npcs:

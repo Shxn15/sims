@@ -1,18 +1,34 @@
 class_name Car
-extends RigidBody3D
+extends Vehicle
 ## Fahrbares Auto mit eigener Raycast-Fahrphysik (Federung, Reifenkräfte, Gewichtsverlagerung).
+## Vier Typen (siehe CarModel.SPECS / PHYSICS): Kleinwagen, Sportwagen, Pickup-Truck, Familienvan.
 ##
 ## Steuerung (wenn ein Fahrer drin sitzt): W Gas, S Bremse/Rückwärts, A/D Lenken,
 ## Leertaste Handbremse, H Hupe, L Licht.
 ## Geparkte Autos sind eingefroren (kosten keine Rechenzeit) und werden aktiviert, sobald sich
 ## das gefahrene Auto nähert – dann kann man sie anschieben.
 
-signal impact(strength: float)
-
 const WHEEL_FL := 0
 const WHEEL_FR := 1
 const WHEEL_RL := 2
 const WHEEL_RR := 3
+
+## Fahrwerte je Typ (überschreiben die Standardwerte unten)
+const PHYSICS := {
+	"compact": {},
+	"sports": {"mass": 1320.0, "mount_height": 0.66, "ray_length": 0.74, "spring_k": 52000.0, "damper": 4300.0, "anti_roll": 26000.0,
+		"tire_grip": 1.6, "tire_grip_long": 1.62, "max_torque": 560.0, "final_drive": 3.3, "gear_ratios": [3.1, 2.15, 1.6, 1.25, 1.0, 0.82],
+		"top_speed": 76.0, "brake_force": 17500.0, "max_steer": 0.56, "steer_speed": 3.8, "com": Vector3(0.0, 0.36, 0.1),
+		"inertia": Vector3(1900.0, 2500.0, 560.0)},
+	"pickup": {"mass": 2150.0, "mount_height": 1.02, "ray_length": 1.12, "spring_k": 64000.0, "damper": 5600.0, "anti_roll": 26000.0,
+		"tire_grip": 1.18, "tire_grip_long": 1.25, "max_torque": 560.0, "final_drive": 3.7, "gear_ratios": [3.4, 2.2, 1.5, 1.14, 0.9],
+		"top_speed": 52.0, "brake_force": 21000.0, "max_steer": 0.6, "steer_speed": 2.9, "com": Vector3(0.0, 0.78, -0.2),
+		"inertia": Vector3(3600.0, 4300.0, 1100.0)},
+	"family": {"mass": 1750.0, "mount_height": 0.9, "ray_length": 0.98, "spring_k": 50000.0, "damper": 4100.0, "anti_roll": 20000.0,
+		"tire_grip": 1.24, "tire_grip_long": 1.3, "max_torque": 340.0, "final_drive": 3.7, "gear_ratios": [3.3, 2.05, 1.45, 1.12, 0.9],
+		"top_speed": 52.0, "brake_force": 16500.0, "max_steer": 0.6, "steer_speed": 3.1, "com": Vector3(0.0, 0.62, 0.05),
+		"inertia": Vector3(2700.0, 3200.0, 800.0)},
+}
 
 @export_group("Fahrwerk")
 @export var mount_height := 0.8          ## Höhe des Federbein-Ansatzes über dem Ursprung
@@ -41,27 +57,12 @@ const REDLINE := 6800.0
 
 var model: CarModel
 var audio: CarAudio
-var paint := Color(0.9, 0.35, 0.3)
-var driver: Node = null
-var is_home_car := false
-var engine_on := false
-var headlights := false
-
-# Eingaben (vom Fahrer gesetzt)
-var throttle_in := 0.0
-var brake_in := 0.0
-var steer_in := 0.0                      ## +1 = links
-var handbrake_in := false
-var horn_in := false
-
-# Zustand
-var gear := 1                            ## -1 = Rückwärts, 0 = Leerlauf, 1..5
-var rpm := IDLE_RPM
-var forward_speed := 0.0                 ## m/s, negativ = rückwärts
+var wheel_r := 0.36
+var wheels: Array[Vector3] = []
+var sunk := false                        ## im Meer versunken (Motor aus)
 var steer_angle := 0.0
 var slip_amount := 0.0
 var wheels_on_ground := 0
-var active := false
 
 var _comp: Array[float] = [0.0, 0.0, 0.0, 0.0]
 var _contact: Array[bool] = [false, false, false, false]
@@ -104,24 +105,66 @@ func _init() -> void:
 	physics_material_override.bounce = 0.05
 
 
+## Fahrwerte des Typs übernehmen (vor _ready aufrufen).
+func apply_kind(k: String) -> void:
+	kind = k if CarModel.SPECS.has(k) else "compact"
+	var ph: Dictionary = PHYSICS.get(kind, {})
+	for key in ph:
+		match key:
+			"mass":
+				mass = ph[key]
+			"com":
+				center_of_mass = ph[key]
+			"inertia":
+				inertia = ph[key]
+			"gear_ratios":
+				var arr: Array[float] = []
+				for g in ph[key]:
+					arr.append(float(g))
+				gear_ratios = arr
+			_:
+				set(key, ph[key])
+	var sp: Dictionary = CarModel.SPECS[kind]
+	wheel_r = sp["wheel_r"]
+	wheels.clear()
+	for w in sp["wheels"]:
+		wheels.append(w)
+
+
+func vehicle_title() -> String:
+	return CarModel.type_name(kind)
+
+
+func max_kmh() -> float:
+	return float(CarModel.SPECS[kind]["max_kmh"])
+
+
+func detail_model() -> Node:
+	return model
+
+
+func footprint() -> Vector2:
+	var sp: Dictionary = CarModel.SPECS[kind]
+	return Vector2(float(sp["half_w"]) + 0.08, float(sp["half_l"]) - 0.02)
+
+
 func _ready() -> void:
 	add_to_group("cars")
+	add_to_group("vehicles")
+	if wheels.is_empty():
+		apply_kind(kind)
 	model = CarModel.new()
 	model.name = "Model"
 	add_child(model)
-	model.build(paint)
-	var shape := BoxShape3D.new()
-	shape.size = Vector3(1.74, 0.62, 3.9)
-	var col := CollisionShape3D.new()
-	col.shape = shape
-	col.position = Vector3(0.0, 0.68, 0.0)
-	add_child(col)
-	var cabin := BoxShape3D.new()
-	cabin.size = Vector3(1.46, 0.66, 1.62)
-	var col2 := CollisionShape3D.new()
-	col2.shape = cabin
-	col2.position = Vector3(0.0, 1.3, 0.28)
-	add_child(col2)
+	model.build(paint, kind)
+	for cb in CarModel.SPECS[kind]["col"]:
+		var shape := BoxShape3D.new()
+		shape.size = cb[1]
+		var col := CollisionShape3D.new()
+		col.shape = shape
+		col.position = cb[0]
+		add_child(col)
+	_ensure_occupants()
 	_ray_query = PhysicsRayQueryParameters3D.new()
 	_ray_query.collision_mask = Game.LAYER_WORLD | Game.LAYER_PROPS
 	_ray_query.exclude = [get_rid()]
@@ -138,11 +181,9 @@ func set_active(on: bool) -> void:
 		reset_physics_interpolation()
 
 
-func has_driver() -> bool:
-	return driver != null
-
-
 func set_engine(on: bool) -> void:
+	if on and sunk:
+		on = false
 	engine_on = on
 	if on and audio == null:
 		audio = CarAudio.new()
@@ -157,25 +198,71 @@ func set_engine(on: bool) -> void:
 			audio.set_horn(false)
 
 
-func speed_kmh() -> float:
-	return absf(forward_speed) * 3.6
+# ============================================================================================
+# Sitze & Türen
+# ============================================================================================
+
+func seat_count() -> int:
+	return (CarModel.SPECS[kind]["seats"] as Array).size()
 
 
-func gear_name() -> String:
-	if gear < 0:
-		return "R"
-	if gear == 0:
-		return "N"
-	return str(gear)
+func seat_node(i: int) -> Node3D:
+	return model.seat_nodes[clampi(i, 0, model.seat_nodes.size() - 1)] if model else null
 
 
-## Lokale Fahrerposition zum Einsteigen (außerhalb der Fahrertür) in Weltkoordinaten.
-func stand_point() -> Vector3:
-	return global_transform * CarModel.STAND_POINT
+func seat_mode(_i: int) -> int:
+	return CharacterModel.Mode.SIT
 
 
+func seat_door(i: int) -> int:
+	return int(CarModel.SPECS[kind]["seats"][clampi(i, 0, seat_count() - 1)][1])
+
+
+## Hier steht man zum Einsteigen: neben der (geöffneten) Tür des Sitzes.
+func seat_stand_point(i: int) -> Vector3:
+	var sp: Dictionary = CarModel.SPECS[kind]
+	var door: Array = sp["doors"][seat_door(i)]
+	var hinge: Vector3 = door[0]
+	var length: float = door[1]
+	var side := signf(hinge.x)
+	return global_transform * Vector3(side * (float(sp["half_w"]) + 0.63), 0.0, hinge.z + length * 0.92)
+
+
+func exit_points(i: int) -> Array[Vector3]:
+	var sp: Dictionary = CarModel.SPECS[kind]
+	var hl: float = sp["half_l"]
+	var out: Array[Vector3] = [seat_stand_point(i)]
+	# Gegenüberliegende Seite, dann hinter/vor dem Auto
+	var door: Array = sp["doors"][seat_door(i)]
+	var hinge: Vector3 = door[0]
+	out.append(global_transform * Vector3(-signf(hinge.x) * (float(sp["half_w"]) + 0.63), 0.0, hinge.z + float(door[1]) * 0.92))
+	out.append(global_transform * Vector3(0.0, 0.0, hl + 1.1))
+	out.append(global_transform * Vector3(0.0, 0.0, -hl - 1.2))
+	return out
+
+
+func set_door_open(door: int, t: float) -> void:
+	if model and door >= 0 and door < model.door_angles.size():
+		model.door_angles[door] = t
+
+
+func door_open_amount(door: int) -> float:
+	if model and door >= 0 and door < model.door_angles.size():
+		return model.door_angles[door]
+	return 0.0
+
+
+func door_handle(door: int) -> Vector3:
+	return model.door_handle(door) if model else global_position
+
+
+func driver_grips() -> Array[Vector3]:
+	return model.steering_grips() if model else []
+
+
+## Kompatibilität: rechter Einstiegspunkt
 func stand_point_right() -> Vector3:
-	return global_transform * Vector3(-CarModel.STAND_POINT.x, 0.0, CarModel.STAND_POINT.z)
+	return seat_stand_point(1)
 
 
 # ============================================================================================
@@ -250,7 +337,7 @@ func _update_gearbox(delta: float) -> void:
 	else:
 		_thr = 0.0
 		_brk = 1.0 if active else 0.0
-	var wheel_rpm := absf(forward_speed) / CarModel.WHEEL_R * 60.0 / TAU
+	var wheel_rpm := absf(forward_speed) / wheel_r * 60.0 / TAU
 	if gear >= 1:
 		var ratio := gear_ratios[gear - 1] * final_drive
 		var engine_rpm := wheel_rpm * ratio
@@ -291,7 +378,7 @@ func _engine_force() -> float:
 		limit = reverse_top_speed
 	else:
 		return 0.0
-	var f := _torque_curve(rpm) * ratio * 0.9 / CarModel.WHEEL_R * _thr
+	var f := _torque_curve(rpm) * ratio * 0.9 / wheel_r * _thr
 	var spd := absf(forward_speed)
 	f *= 1.0 - smoothstep(limit - 4.0, limit, spd)
 	if rpm >= REDLINE - 50.0:
@@ -313,7 +400,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var hits: Array = [null, null, null, null]
 	wheels_on_ground = 0
 	for i in range(4):
-		var mount := xf * (CarModel.WHEELS[i] + Vector3(0.0, mount_height, 0.0))
+		var mount := xf * (wheels[i] + Vector3(0.0, mount_height, 0.0))
 		_ray_query.from = mount
 		_ray_query.to = mount - up * ray_length
 		var hit := space.intersect_ray(_ray_query)
@@ -393,7 +480,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var force := up * spring + wf * total.x + ws * total.y
 		state.apply_force(force, offset)
 		if not (rear and handbrake_in and absf(v_long) > 1.0):
-			_spin[i] += v_long / CarModel.WHEEL_R * dt
+			_spin[i] += v_long / wheel_r * dt
 	# Luftwiderstand + Abtrieb
 	var spd := vel.length()
 	state.apply_central_force(-vel * spd * 0.42 - up * spd * spd * 0.35)
@@ -428,14 +515,12 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	for i in range(4):
 		if model:
 			var dist := ray_length - _comp[i] if _contact[i] else ray_length - 0.02
-			model.wheel_heights[i] = clampf(mount_height - dist + CarModel.WHEEL_R, CarModel.WHEEL_R - 0.25, CarModel.WHEEL_R + 0.2)
+			model.wheel_heights[i] = clampf(mount_height - dist + wheel_r, wheel_r - 0.25, wheel_r + 0.2)
 			model.wheel_spin[i] = fmod(_spin[i], TAU)
 
 
 ## Setzt das Auto aufrecht an eine Stelle (z. B. nach dem Spawnen).
 func place(pos: Vector3, yaw: float) -> void:
-	global_transform = Transform3D(Basis(Vector3.UP, yaw), pos)
-	linear_velocity = Vector3.ZERO
-	angular_velocity = Vector3.ZERO
+	super.place(pos, yaw)
 	_prev_velocity = Vector3.ZERO
-	reset_physics_interpolation()
+	sunk = false

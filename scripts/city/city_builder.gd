@@ -20,6 +20,7 @@ var _interiors: Array[Dictionary] = []      ## {"light": OmniLight3D, "kind", "b
 var _lamp_lights: Array[OmniLight3D] = []
 var _lamp_glass_mat: StandardMaterial3D
 var _lamp_level := 0.0
+var _neon_labels: Array = []                ## [Label3D, Grundfarbe]
 var _check_timer := 0.0
 var _inside_building := -1
 
@@ -180,6 +181,10 @@ func _instantiate_far_terrain() -> void:
 
 func _prop_parts(kind: String) -> Array:
 	# Gibt [[mesh, material, schatten, sichtweite], ...] zurück
+	if kind.begins_with("palm_"):
+		var pt: Dictionary = CityProps.palm_types()[int(kind.substr(5))]
+		return [[pt["trunk"], pt["trunk_mat"], true, 220.0], [pt["crown"], pt["crown_mat"], true, 150.0],
+			[pt["crown_far"], pt["crown_mat"], false, -150.0]]
 	if kind.begins_with("tree_"):
 		var t: Dictionary = CityProps.tree_types()[int(kind.substr(5))]
 		# Nah: detaillierte Krone; fern (ab ~120 m): grobe Krone ohne Stamm-Schatten
@@ -208,7 +213,7 @@ func _instantiate_props() -> void:
 			if not by_chunk.has(key):
 				by_chunk[key] = []
 			by_chunk[key].append(xf)
-			if String(kind).begins_with("tree_"):
+			if String(kind).begins_with("tree_") or String(kind).begins_with("palm_"):
 				PhysicsServer3D.body_add_shape(prop_body, trunk_shape, Transform3D(Basis(), xf.origin + Vector3(0, 1.5, 0)))
 		var parts := _prop_parts(kind)
 		for key in by_chunk:
@@ -297,6 +302,10 @@ func set_lit(level: float) -> void:
 		l.visible = level > 0.01
 	_lamp_glass_mat.emission_energy_multiplier = 6.0 * level
 	RenderingServer.global_shader_parameter_set("city_night", level)
+	for nl in _neon_labels:
+		var base: Color = nl[1]
+		var boost := 1.0 + level * 1.6
+		(nl[0] as Label3D).modulate = Color(base.r * boost, base.g * boost, base.b * boost, 1.0)
 
 
 func register_lamps(cycle: DayNightCycle) -> void:
@@ -368,6 +377,10 @@ func _instantiate_labels() -> void:
 		label.visibility_range_end = 90.0
 		label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(label)
+		if spec.get("neon", false):
+			# Neon-Schriftzüge im Strandviertel: weiter sichtbar, leuchten nachts (Glow)
+			label.visibility_range_end = 220.0
+			_neon_labels.append([label, spec["color"]])
 
 
 ## Spiellogik des Fastfood-Restaurants (bewegliche Teile, Gäste, Job) an seinem Grundstück.
@@ -381,12 +394,29 @@ func _instantiate_restaurant() -> void:
 			return
 
 
+## Unsichtbare Grenzen: an Land die Stadtgrenze, auf dem Meer ein großes Rechteck für Boote.
 func _build_world_limits() -> void:
 	var body := _new_body(Game.LAYER_PROPS)
 	var lim := CityLayout.WORLD_LIMIT
-	for side in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]:
-		var size := Vector3(4, 300, lim * 2.0 + 10.0) if side.x != 0.0 else Vector3(lim * 2.0 + 10.0, 300, 4)
-		_add_box(body, Transform3D(Basis(), side * (lim + 2.0) + Vector3(0, 100, 0)), size)
+	var coast := 478.0
+	var sx := CityLayout.SEA_X_LIMIT
+	var sz := CityLayout.SEA_Z_LIMIT
+	var walls := [
+		# Norden
+		[Vector3(0, 100, -lim - 2.0), Vector3(lim * 2.0 + 10.0, 300, 4)],
+		# Westen / Osten an Land (bis kurz hinter die Küste)
+		[Vector3(-lim - 2.0, 100, (-lim + coast) * 0.5), Vector3(4, 300, coast + lim + 4.0)],
+		[Vector3(lim + 2.0, 100, (-lim + coast) * 0.5), Vector3(4, 300, coast + lim + 4.0)],
+		# Küste außerhalb der Stadt (Steilküste ohne Kollision)
+		[Vector3(-(lim + sx) * 0.5, 100, coast + 2.0), Vector3(sx - lim, 300, 4)],
+		[Vector3((lim + sx) * 0.5, 100, coast + 2.0), Vector3(sx - lim, 300, 4)],
+		# Meer: Westen, Osten, Süden
+		[Vector3(-sx - 2.0, 100, (coast + sz) * 0.5), Vector3(4, 300, sz - coast + 8.0)],
+		[Vector3(sx + 2.0, 100, (coast + sz) * 0.5), Vector3(4, 300, sz - coast + 8.0)],
+		[Vector3(0, 100, sz + 2.0), Vector3(sx * 2.0 + 8.0, 300, 4)],
+	]
+	for wl in walls:
+		_add_box(body, Transform3D(Basis(), wl[0]), wl[1])
 
 
 ## Index des Gebäudes, in dem sich der Punkt befindet (nur betretbare Häuser mit Dach), sonst -1.

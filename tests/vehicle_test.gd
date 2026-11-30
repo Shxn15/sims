@@ -74,7 +74,7 @@ func test_enter_car() -> void:
 
 
 func test_driving() -> void:
-	var car := player.vehicle
+	var car := player.vehicle as Car
 	if car == null:
 		_check("Fahren (kein Auto)", false)
 		return
@@ -141,7 +141,7 @@ func test_driving() -> void:
 
 
 func test_exit_car() -> void:
-	var car := player.vehicle
+	var car := player.vehicle as Car
 	if car == null:
 		_check("Aussteigen (kein Auto)", false)
 		return

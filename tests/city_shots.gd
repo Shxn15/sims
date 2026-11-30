@@ -177,6 +177,34 @@ func _run() -> void:
 			_free_cam(bxf * Vector3(1.0, 3.2, 3.2), bxf * Vector3(-0.8, 1.0, -2.9), 62.0)
 			await _frames(10)
 			await _shot("ff_kitchen")
+	if _want("beach"):
+		_free_cam(Vector3(40, 9, 395), Vector3(120, 0, 470), 62.0)
+		await _frames(30)
+		await _shot("beach")
+	if _want("beach_aerial"):
+		_free_cam(Vector3(-40, 120, 620), Vector3(20, 0, 300), 60.0)
+		await _frames(20)
+		await _shot("beach_aerial")
+	if _want("boulevard"):
+		_free_cam(Vector3(-60, 3.2, 404), Vector3(-10, 4, 380), 62.0)
+		await _frames(20)
+		await _shot("boulevard")
+	if _want("promenade"):
+		_free_cam(Vector3(14, 2.4, 330), Vector3(70, 3.5, 338), 62.0)
+		await _frames(20)
+		await _shot("promenade")
+	if _want("harbor"):
+		_free_cam(Vector3(-140, 22, 430), Vector3(-230, 0, 490), 60.0)
+		await _frames(20)
+		await _shot("harbor")
+	if _want("avenue"):
+		_free_cam(Vector3(-20, 4, 290), Vector3(-120, 10, 275), 62.0)
+		await _frames(20)
+		await _shot("avenue")
+	if _want("palm_close"):
+		_free_cam(Vector3(-20, 2.5, 396), Vector3(-25, 4.0, 404), 60.0)
+		await _frames(20)
+		await _shot("palm_close")
 	if _want("night"):
 		world.cycle.time_of_day = 22.0
 		world.cycle.skip_hours(0.0)

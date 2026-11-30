@@ -14,6 +14,7 @@ var start_day := 1
 var city_plan: CityPlan
 var city_geometry: CityGeometry
 var city: CityBuilder
+var ocean: Ocean
 var cycle: DayNightCycle
 var sims: Array[Player] = []
 var player: Player                  ## die gerade gesteuerte Figur
@@ -41,6 +42,9 @@ func _ready() -> void:
 	city.plan = city_plan
 	city.geo = city_geometry
 	add_child(city)
+	ocean = Ocean.new()
+	ocean.name = "Meer"
+	add_child(ocean)
 
 	cycle = DayNightCycle.new()
 	cycle.name = "DayNightCycle"

@@ -176,6 +176,16 @@ void fragment() {
 			spec = 0.6;
 			break;
 		}
+		case 18: { // Wellen-/Zebrapflaster (Strandpromenade, Palmenpromenade)
+			float band = uv.x / 1.35 + sin(uv.y * 0.42 + uv.x * 0.05) * 0.55;
+			float fw = max(fwidth(band), 1e-4);
+			float d = abs(fract(band) - 0.5);
+			float dark = smoothstep(0.25 - fw, 0.25 + fw, d);
+			col = mix(col, col * vec3(0.17, 0.165, 0.18), dark * clamp(1.6 - fw * 2.0, 0.0, 1.0));
+			col *= 0.95 + 0.07 * vnoise(uv * 4.0);
+			rough = 0.8;
+			break;
+		}
 		default: {
 			break;
 		}

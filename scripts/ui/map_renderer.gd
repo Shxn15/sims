@@ -6,9 +6,14 @@ extends SubViewport
 
 signal map_ready(texture: Texture2D)
 
-const PX := 2048
-const WORLD := 600.0
-const ORIGIN := -300.0
+## Kartenausschnitt (Welt x/z in Metern) und Auflösung der Textur
+const ORIGIN := Vector2(-300.0, -300.0)
+const SIZE_M := Vector2(600.0, 900.0)
+const PX_PER_M := 2048.0 / 600.0
+const PX_SIZE := Vector2i(2048, 3072)
+const WATER := Color(0.45, 0.74, 0.92)
+const WATER_DEEP := Color(0.32, 0.6, 0.86)
+const SAND := Color(0.98, 0.9, 0.7)
 
 var plan: CityPlan
 var map_texture: Texture2D
@@ -17,22 +22,22 @@ var _hillshade: ImageTexture
 
 
 static func world_to_px(p: Vector2) -> Vector2:
-	return (p - Vector2(ORIGIN, ORIGIN)) / WORLD * PX
+	return (p - ORIGIN) * PX_PER_M
 
 
 static func px_per_meter() -> float:
-	return PX / WORLD
+	return PX_PER_M
 
 
 func setup(p: CityPlan) -> void:
 	plan = p
-	size = Vector2i(PX, PX)
+	size = PX_SIZE
 	disable_3d = true
 	transparent_bg = false
 	render_target_update_mode = SubViewport.UPDATE_ONCE
 	_hillshade = _make_hillshade()
 	_canvas = Control.new()
-	_canvas.size = Vector2(PX, PX)
+	_canvas.size = Vector2(PX_SIZE)
 	_canvas.draw.connect(_draw_map)
 	add_child(_canvas)
 	_finish.call_deferred()
@@ -52,23 +57,32 @@ func _finish() -> void:
 
 
 func _make_hillshade() -> ImageTexture:
-	var n := CityPlan.N + 1
-	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
+	var nx := CityPlan.NX + 1
+	var nz := CityPlan.NZ + 1
+	var img := Image.create(nx, nz, false, Image.FORMAT_RGB8)
 	var h := plan.heights
 	var light := Vector3(-0.5, 0.75, -0.45).normalized()
 	var low := Color(0.86, 0.92, 0.80)
 	var high := Color(0.78, 0.86, 0.70)
-	for j in range(n):
-		for i in range(n):
-			var y := h[j * n + i]
-			var hl := h[j * n + maxi(i - 1, 0)]
-			var hr := h[j * n + mini(i + 1, n - 1)]
-			var hd := h[maxi(j - 1, 0) * n + i]
-			var hu := h[mini(j + 1, n - 1) * n + i]
-			var nrm := Vector3(hl - hr, 2.0 * CityPlan.CELL, hd - hu).normalized()
-			var shade := clampf(nrm.dot(light), 0.0, 1.0)
-			var c := low.lerp(high, clampf(y / 22.0, 0.0, 1.0))
-			c = c * (0.86 + 0.2 * shade)
+	for j in range(nz):
+		var z := plan.vz(j)
+		for i in range(nx):
+			var x := plan.vx(i)
+			var y := h[j * nx + i]
+			var c: Color
+			if y < CityLayout.SEA_LEVEL - 0.05 and z > CityLayout.QUAY_Z - 2.0:
+				c = WATER.lerp(WATER_DEEP, clampf(-y / 8.0, 0.0, 1.0))
+			else:
+				var hl := h[j * nx + maxi(i - 1, 0)]
+				var hr := h[j * nx + mini(i + 1, nx - 1)]
+				var hd := h[maxi(j - 1, 0) * nx + i]
+				var hu := h[mini(j + 1, nz - 1) * nx + i]
+				var nrm := Vector3(hl - hr, 2.0 * CityPlan.CELL, hd - hu).normalized()
+				var shade := clampf(nrm.dot(light), 0.0, 1.0)
+				c = low.lerp(high, clampf(y / 22.0, 0.0, 1.0))
+				c = c * (0.86 + 0.2 * shade)
+				if z > CityLayout.PROMENADE_Z1 - 0.5 and x > CityLayout.BEACH_X0 - 2.0 and x < CityLayout.BEACH_X1 + 4.0:
+					c = SAND
 			c.a = 1.0
 			img.set_pixel(i, j, c)
 	return ImageTexture.create_from_image(img)
@@ -84,7 +98,7 @@ func _poly_px(corners: Array) -> PackedVector2Array:
 func _draw_map() -> void:
 	var c := _canvas
 	var k := px_per_meter()
-	c.draw_texture_rect(_hillshade, Rect2(Vector2.ZERO, Vector2(PX, PX)), false)
+	c.draw_texture_rect(_hillshade, Rect2(Vector2.ZERO, Vector2(PX_SIZE)), false)
 	# Park
 	var park := PackedVector2Array()
 	for i in range(32):
@@ -116,10 +130,47 @@ func _draw_map() -> void:
 				fill = Color(0.88, 0.85, 0.75)
 			"fastfood":
 				fill = Color(0.98, 0.72, 0.55)
+			"deco":
+				fill = Color(0.99, 0.82, 0.86)
+			"tower":
+				fill = Color(0.86, 0.9, 0.96)
+			"promenade":
+				fill = Color(0.97, 0.94, 0.86)
+			"harbor":
+				fill = Color(0.8, 0.8, 0.82)
+		if t == "shop" and String(b.get("style", "")) == "deco":
+			fill = Color(0.99, 0.88, 0.8)
 		c.draw_colored_polygon(poly, fill)
 		var outline := poly.duplicate()
 		outline.append(poly[0])
 		c.draw_polyline(outline, fill.darkened(0.18), 2.0, true)
+	# Strandpromenade, Stege, Jetski-Steg
+	c.draw_rect(Rect2(world_to_px(Vector2(CityLayout.BEACH_X0, CityLayout.PROMENADE_Z0)),
+			Vector2(CityLayout.BEACH_X1 - CityLayout.BEACH_X0, CityLayout.PROMENADE_Z1 - CityLayout.PROMENADE_Z0) * k), Color(0.96, 0.9, 0.84))
+	for pier in plan.piers:
+		var pw: float = pier["w"]
+		c.draw_rect(Rect2(world_to_px(Vector2(float(pier["x"]) - pw * 0.5, pier["z0"])), Vector2(pw, float(pier["z1"]) - float(pier["z0"])) * k),
+				Color(0.72, 0.56, 0.4))
+	if not plan.jetski_dock.is_empty():
+		var r: Rect2 = plan.jetski_dock["rect"]
+		c.draw_rect(Rect2(world_to_px(r.position), r.size * k), Color(0.85, 0.85, 0.85))
+	for it in plan.beach_items:
+		var ip: Vector3 = it["pos"]
+		match String(it["type"]):
+			"umbrella":
+				c.draw_circle(world_to_px(Vector2(ip.x, ip.z)), 1.4 * k, (it["col"] as Color).lerp(Color.WHITE, 0.2))
+			"towel":
+				c.draw_circle(world_to_px(Vector2(ip.x, ip.z)), 0.7 * k, it["col"])
+			"lifeguard", "beachbar", "rental":
+				c.draw_rect(Rect2(world_to_px(Vector2(ip.x, ip.z)) - Vector2(3.0, 3.0) * k, Vector2(6.0, 6.0) * k), (it["col"] as Color))
+	for bs in plan.boat_spots:
+		var bp: Vector3 = bs["pos"]
+		var yacht := String(bs["kind"]) == "yacht"
+		var hl := (9.0 if yacht else 1.6) * k
+		var hw := (2.5 if yacht else 0.6) * k
+		var cp := world_to_px(Vector2(bp.x, bp.z))
+		c.draw_rect(Rect2(cp - Vector2(hw, hl), Vector2(hw, hl) * 2.0), Color(1, 1, 1))
+		c.draw_rect(Rect2(cp - Vector2(hw, hl), Vector2(hw, hl) * 2.0), Color(0.3, 0.4, 0.55), false, 2.0)
 	# Straßen: erst alle Konturen, dann Füllung
 	var net := plan.net
 	for e in net.edges:
@@ -189,6 +240,21 @@ func _draw_map() -> void:
 				_poi(p2, "Aussichtspunkt", Color(0.6, 0.45, 0.25))
 			"fastfood":
 				_poi(p2, "Sonnen-Burger", Color(0.92, 0.35, 0.2))
+			"promenade":
+				_poi(p2 + Vector2(0, -6), "Palmenpromenade", Color(0.95, 0.45, 0.55))
+			"harbor":
+				_poi(Vector2(-225, 470), "Yachthafen", Color(0.2, 0.45, 0.85))
+	for it in plan.beach_items:
+		var ip: Vector3 = it["pos"]
+		match String(it["type"]):
+			"beachbar":
+				_poi(Vector2(ip.x, ip.z), "Strandbar", Color(0.95, 0.4, 0.55))
+			"rental":
+				_poi(Vector2(ip.x, ip.z), "Jetski-Verleih", Color(0.2, 0.55, 0.9))
+	_poi(Vector2(150, 452), "Sonnenstrand", Color(0.85, 0.6, 0.2))
+	if not plan.neighbor_home.is_empty():
+		var np: Vector3 = plan.neighbor_home["pos"]
+		_poi(Vector2(np.x, np.z), "Familie Sommer", Color(0.55, 0.35, 0.8))
 	if not plan.home.is_empty():
 		var hp: Vector3 = plan.home["pos"]
 		_poi(Vector2(hp.x, hp.z), "Zuhause", Color(0.95, 0.45, 0.3))

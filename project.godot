@@ -248,3 +248,7 @@ city_night={
 "type": "float",
 "value": 0.0
 }
+ocean_time={
+"type": "float",
+"value": 0.0
+}

@@ -29,6 +29,7 @@ const MAT_GRASS := 14
 const MAT_WATER := 15
 const MAT_SCREEN := 16      ## Fernseher / Displays (leicht leuchtend)
 const MAT_GLOSSY := 17      ## glänzend (Keramik, Lack)
+const MAT_STRIPES := 18     ## Wellen-/Zebrapflaster (Promenaden), UV = Meter
 
 const FACE_PX := 1
 const FACE_NX := 2

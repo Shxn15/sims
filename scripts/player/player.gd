@@ -10,12 +10,12 @@ signal respawned
 signal landed(impact_speed: float)
 signal hint_changed(text: String)
 
-enum State { NORMAL, JUMP_GRAB, HANG, CLIMB_UP, MANTLE, DEAD, VEHICLE }
+enum State { NORMAL, JUMP_GRAB, HANG, CLIMB_UP, MANTLE, DEAD, VEHICLE, SWIM }
 ## Phasen im Auto: hingehen, Tür auf, einsteigen, Tür zu, fahren, Tür auf, aussteigen, Tür zu
 enum VPhase { NONE, APPROACH, OPEN, GET_IN, CLOSE, DRIVE, EXIT_OPEN, GET_OUT, EXIT_CLOSE }
 
-signal vehicle_entered(car: Car)
-signal vehicle_exited(car: Car)
+signal vehicle_entered(v: Vehicle)
+signal vehicle_exited(v: Vehicle)
 
 @export_group("Bewegung")
 @export var walk_speed := 2.7
@@ -49,6 +49,9 @@ signal vehicle_exited(car: Car)
 
 const COYOTE_TIME := 0.12
 const JUMP_BUFFER := 0.15
+const SWIM_DEPTH := 1.28            ## Füße beim Schwimmen so weit unter der Wasseroberfläche
+const SWIM_SPEED := 1.7
+const SWIM_SPRINT := 2.9
 
 var gender: int = Game.Gender.MALE
 var appearance: Dictionary = {}
@@ -109,7 +112,8 @@ var _grip_moving := [-1.0, -1.0]
 var _grip_from := [Vector3.ZERO, Vector3.ZERO]
 
 # Auto
-var vehicle: Car
+var vehicle: Vehicle
+var vseat := 0                       ## Sitz im Fahrzeug (0 = Fahrer)
 var vphase: int = VPhase.NONE
 var _vt := 0.0
 var _v_from := Vector3.ZERO
@@ -118,6 +122,7 @@ var _v_dur := 0.4
 var _v_local_from := Transform3D()
 var _v_local_to := Transform3D()
 var _v_exit_point := Vector3.ZERO
+var _v_exit_swim := false
 var _v_engine_timer := -1.0
 var _interact_timer := 0.0
 var _interaction := {}
@@ -176,7 +181,7 @@ func set_controlled(on: bool) -> void:
 	ai_move = Vector3.ZERO
 	ai_sprint = false
 	if _collider:
-		_collider.disabled = not on or state == State.VEHICLE
+		_collider.disabled = (not on and not _ai_physics()) or state == State.VEHICLE
 	if _name_label:
 		_name_label.visible = not on
 	if brain and brain.has_method("on_control_changed"):
@@ -208,11 +213,13 @@ func _physics_process(delta: float) -> void:
 	_regrab_timer = maxf(_regrab_timer - delta, 0.0)
 	_land_slow = maxf(_land_slow - delta, 0.0)
 	if not controlled and brain and state != State.VEHICLE and state != State.DEAD:
-		# KI-Figur: bewegt sich kinematisch entlang ihrer Wege (siehe SimBrain)
 		brain.physics_step(delta)
-		_update_stamina(delta)
-		_update_model(delta)
-		return
+		if not _ai_physics() and state != State.SWIM:
+			# KI-Figur: bewegt sich kinematisch entlang ihrer Wege (siehe SimBrain)
+			_update_stamina(delta)
+			_update_model(delta)
+			return
+		# sonst (z. B. beim Treffen): echte Physik mit ai_move wie eine gesteuerte Figur
 	match state:
 		State.NORMAL:
 			_physics_normal(delta)
@@ -228,9 +235,17 @@ func _physics_process(delta: float) -> void:
 			_physics_dead(delta)
 		State.VEHICLE:
 			_physics_vehicle(delta)
+		State.SWIM:
+			_physics_swim(delta)
 	_interact_timer = maxf(_interact_timer - delta, 0.0)
 	if controlled and state == State.NORMAL and is_grounded():
 		_check_interactions()
+	elif controlled and state == State.SWIM and _interact_timer <= 0.0 and Input.is_action_just_pressed("vehicle_enter"):
+		# Vom Wasser aus auf ein Boot/einen Jetski steigen
+		var bv := nearest_vehicle(3.2)
+		if bv != null and bv.is_boat():
+			enter_vehicle(bv, 0)
+			_interact_timer = 0.3
 	_update_stamina(delta)
 	_update_health(delta)
 	_update_grips(delta)
@@ -238,6 +253,11 @@ func _physics_process(delta: float) -> void:
 	_update_hint(delta)
 	if global_position.y < -40.0 and state != State.DEAD and state != State.VEHICLE:
 		respawn()
+
+
+## KI-Figur bewegt sich gerade mit echter Physik (z. B. folgt beim Treffen), statt kinematisch.
+func _ai_physics() -> bool:
+	return not controlled and brain != null and brain.has_method("uses_physics") and brain.uses_physics()
 
 
 func _physics_normal(delta: float) -> void:
@@ -322,6 +342,72 @@ func _physics_normal(delta: float) -> void:
 
 	if not is_on_floor() and _regrab_timer <= 0.0 and velocity.y < 2.5 and carrying == null:
 		_try_air_grab(dir)
+	# Ins tiefe Wasser gelaufen/gefallen -> schwimmen
+	if global_position.z > CityLayout.QUAY_Z - 8.0:
+		var wh := OceanWaves.height(global_position.x, global_position.z)
+		if global_position.y < wh - SWIM_DEPTH + 0.05:
+			_start_swim()
+
+
+# ============================================================================================
+# Schwimmen
+# ============================================================================================
+
+func _start_swim() -> void:
+	if state == State.SWIM:
+		return
+	state = State.SWIM
+	sprinting = false
+	crouching = false
+	_want_crouch = false
+	_apply_capsule()
+	if carrying:
+		var item := drop_carry()
+		item.queue_free()
+	velocity.y = 0.0
+	if velocity.length() > 2.0:
+		Game.play_sfx("splash", global_position + Vector3.UP, -4.0)
+
+
+func is_swimming() -> bool:
+	return state == State.SWIM
+
+
+func _physics_swim(delta: float) -> void:
+	var dir := get_move_direction()
+	var moving := dir.length() > 0.15
+	var want_fast := (_act_pressed("sprint") or (not controlled and ai_sprint)) and moving
+	sprinting = want_fast and not exhausted and stamina > 0.0
+	var target_speed := SWIM_SPRINT if sprinting else SWIM_SPEED
+	var h := Vector3(velocity.x, 0.0, velocity.z)
+	h = h.move_toward(dir * target_speed, delta * (3.0 if moving else 2.0))
+	if moving:
+		_turn_towards(atan2(-dir.x, -dir.z), 4.0, delta)
+	# An der Wasseroberfläche treiben (leicht schaukeln)
+	var wh := OceanWaves.height(global_position.x, global_position.z)
+	var target_y := wh - SWIM_DEPTH + sin(Time.get_ticks_msec() * 0.0021) * 0.03
+	velocity = Vector3(h.x, clampf((target_y - global_position.y) * 6.0, -3.0, 3.0), h.z)
+	move_and_slide()
+	# Aus dem Wasser klettern (Steg, Kaimauer, Boot)
+	if _act_just("jump") and _regrab_timer <= 0.0:
+		var fwd := dir.normalized() if moving else facing_vector()
+		var ledge := find_ledge(global_position, fwd, 0.4, model.hang_reach + 0.6)
+		if not ledge.is_empty():
+			state = State.NORMAL
+			if ledge["height"] <= mantle_max_height * model.stand_height / 1.8:
+				if not _start_mantle(ledge):
+					state = State.SWIM
+			else:
+				_start_jump_grab(ledge)
+			return
+	# Wieder Boden unter den Füßen -> gehen
+	var ground := _ground_height_below(global_position + Vector3.UP * 1.0, 3.0)
+	if ground > wh - SWIM_DEPTH + 0.2:
+		state = State.NORMAL
+		velocity.y = 0.0
+	# Weltgrenze im Meer
+	if global_position.y < -40.0:
+		respawn()
 
 
 # ============================================================================================
@@ -745,7 +831,7 @@ func _finish_climb() -> void:
 
 func _update_stamina(delta: float) -> void:
 	var hspeed := Vector3(velocity.x, 0.0, velocity.z).length()
-	if sprinting and state == State.NORMAL and hspeed > 1.0:
+	if sprinting and (state == State.NORMAL or state == State.SWIM) and hspeed > 1.0:
 		stamina = maxf(stamina - sprint_cost * delta, 0.0)
 		_stamina_delay = stamina_regen_delay
 		if stamina <= 0.0:
@@ -810,6 +896,7 @@ func teleport(pos: Vector3, yaw: float) -> void:
 	if state == State.VEHICLE:
 		_leave_vehicle_now()
 	state = State.NORMAL
+	_v_exit_swim = false
 	velocity = Vector3.ZERO
 	crouching = false
 	_want_crouch = false
@@ -835,7 +922,7 @@ func _update_model(delta: float) -> void:
 	model.position.y = _step_offset
 	model.rotation.y = facing_yaw
 	var hspeed := Vector3(velocity.x, 0.0, velocity.z).length()
-	model.speed = hspeed if state == State.NORMAL else 0.0
+	model.speed = hspeed if state == State.NORMAL or state == State.SWIM else 0.0
 	# KI-Figuren bewegen sich kinematisch (kein move_and_slide) und stehen immer auf dem Boden
 	model.on_floor = is_grounded() or state != State.NORMAL or (not controlled and brain != null)
 	model.vertical_speed = velocity.y if controlled else 0.0
@@ -861,6 +948,10 @@ func _update_model(delta: float) -> void:
 			model.mode = CharacterModel.Mode.MANTLE
 			model.climb_progress = clampf(_state_t, 0.0, 1.0)
 			model.ik_target_weight = smoothstep(0.0, 0.12, _state_t) if _state_t < 0.55 else 0.0
+		State.SWIM:
+			model.mode = CharacterModel.Mode.SWIM
+			model.on_floor = true
+			model.ik_target_weight = 0.0
 		_:
 			model.mode = CharacterModel.Mode.LOCOMOTION
 			model.ik_target_weight = 0.0
@@ -890,19 +981,28 @@ func _state_hint() -> String:
 		State.HANG:
 			text = "[W] Hochziehen    [A] [D] Hangeln    [S] Loslassen"
 		State.VEHICLE:
-			if vphase == VPhase.DRIVE:
-				text = "[F] Aussteigen    [Leertaste] Handbremse    [H] Hupe    [L] Licht"
+			if vphase == VPhase.DRIVE and vseat == 0:
+				if vehicle and vehicle.is_boat():
+					text = "[W] [S] Gas/Rückwärts    [A] [D] Lenken    [F] Aussteigen    [H] Hupe"
+				else:
+					text = "[F] Aussteigen    [Leertaste] Handbremse    [H] Hupe    [L] Licht"
+		State.SWIM:
+			var ledge := find_ledge(global_position, facing_vector(), 0.4, model.hang_reach + 0.6)
+			text = "[Leertaste] Hochklettern" if not ledge.is_empty() else "[Shift] Schneller schwimmen"
+			var bv := nearest_vehicle(3.2)
+			if bv != null and bv.is_boat():
+				text += "    [F] %s" % bv.enter_hint()
 		State.NORMAL:
 			if is_grounded():
 				var inter := best_interaction()
-				var car := nearest_car() if carrying == null else null
+				var car := nearest_vehicle() if carrying == null else null
 				var door := nearest_door() if car == null else null
 				if not inter.is_empty() and (door == null or float(inter["dist"]) < door.opening_center().distance_to(global_position + Vector3.UP)):
 					text = inter["text"]
 					if car != null:
-						text += "    [F] Einsteigen"
+						text += "    [F] %s" % car.enter_hint()
 				elif car != null:
-					text = "[F] Einsteigen"
+					text = "[F] %s" % car.enter_hint()
 				elif door != null:
 					text = "[E] Tür schließen" if door.is_open else "[E] Tür öffnen"
 				elif carrying == null:
@@ -920,6 +1020,8 @@ func is_grounded() -> bool:
 
 
 func get_camera_pivot_height() -> float:
+	if state == State.SWIM:
+		return SWIM_DEPTH + 0.35
 	var h := model.camera_height
 	if crouching:
 		h -= float(model.dims["crouch_drop"]) * 0.85
@@ -953,33 +1055,42 @@ func nearest_door(max_dist := 1.9) -> Door:
 	return best
 
 
-func nearest_car(max_dist := 2.6) -> Car:
-	var best: Car = null
+## Nächstes Fahrzeug, in das man einsteigen kann (Fahrersitz frei, steht fast still).
+func nearest_vehicle(max_dist := 2.6) -> Vehicle:
+	var best: Vehicle = null
 	var best_d := max_dist
-	for n in get_tree().get_nodes_in_group("cars"):
-		var c := n as Car
-		if c.has_driver() or absf(c.forward_speed) > 2.0:
+	for n in get_tree().get_nodes_in_group("vehicles"):
+		var v := n as Vehicle
+		if v.has_driver() or absf(v.forward_speed) > 2.0 or not v.is_seat_free(0):
 			continue
-		var d1 := global_position.distance_to(c.stand_point())
-		var local := c.global_transform.affine_inverse() * global_position
-		# Abstand zur Karosserie (Rechteck um das Auto)
-		var dx := maxf(absf(local.x) - 0.95, 0.0)
-		var dz := maxf(absf(local.z) - 2.05, 0.0)
-		var d2 := Vector2(dx, dz).length() + 0.6
+		var d1 := global_position.distance_to(v.seat_stand_point(0))
+		var local := v.global_transform.affine_inverse() * global_position
+		var fp := v.footprint()
+		# Abstand zur Karosserie/zum Rumpf (Rechteck um das Fahrzeug)
+		var dx := maxf(absf(local.x) - fp.x, 0.0)
+		var dz := maxf(absf(local.z) - fp.y, 0.0)
+		var d2 := Vector2(dx, dz).length() + (0.6 if not v.is_boat() else -0.9)
 		var d := minf(d1, d2)
-		if d < best_d and absf(local.y) < 1.5:
+		var dy_ok := absf(local.y) < (1.5 if not v.is_boat() else 3.0)
+		if d < best_d and dy_ok:
 			best_d = d
-			best = c
+			best = v
 	return best
+
+
+## Kompatibilität (Tests): nächstes Auto
+func nearest_car(max_dist := 2.6) -> Car:
+	var v := nearest_vehicle(max_dist)
+	return v as Car
 
 
 func _check_interactions() -> void:
 	if _interact_timer > 0.0 or busy:
 		return
 	if Input.is_action_just_pressed("vehicle_enter") and carrying == null:
-		var car := nearest_car()
+		var car := nearest_vehicle()
 		if car != null:
-			enter_vehicle(car)
+			enter_vehicle(car, 0)
 			_interact_timer = 0.3
 			return
 	if Input.is_action_just_pressed("interact"):
@@ -1048,123 +1159,183 @@ func set_on_shift(on: bool) -> void:
 	model.set_uniform(on)
 
 
-func enter_vehicle(car: Car) -> void:
-	vehicle = car
-	car.driver = self
+## In ein Fahrzeug einsteigen (Sitz 0 = Fahrer, sonst Mitfahrer).
+func enter_vehicle(v: Vehicle, seat := 0) -> void:
+	if v == null or not v.is_seat_free(seat):
+		return
+	if state == State.SWIM:
+		state = State.NORMAL
+	vehicle = v
+	vseat = seat
+	v.occupy(seat, self)
+	if v is Boat:
+		(v as Boat).boarding_from = global_position
 	state = State.VEHICLE
 	vphase = VPhase.APPROACH
 	_vt = 0.0
 	_v_from = global_position
 	_v_yaw_from = facing_yaw
-	var target := car.stand_point()
-	_v_dur = clampf(_v_from.distance_to(target) / 2.4, 0.15, 0.7)
+	var target := v.seat_stand_point(seat)
+	_v_dur = clampf(_v_from.distance_to(target) / 2.4, 0.15, 1.6 if not controlled else 0.7)
 	velocity = Vector3.ZERO
 	sprinting = false
 	crouching = false
 	_want_crouch = false
 	_apply_capsule()
 	_collider.disabled = true
-	vehicle_entered.emit(car)
+	_v_exit_point = Vector3.ZERO
+	_v_exit_swim = false
+	vehicle_entered.emit(v)
 
 
-func _car_side_yaw() -> float:
-	# Blick zur Fahrerseite des Autos (lokale +X-Richtung)
-	var dir := vehicle.global_transform.basis.x
+func is_driver() -> bool:
+	return vehicle != null and vseat == 0
+
+
+## Sitzt (oder steigt gerade) in einem Fahrzeug.
+func in_vehicle() -> bool:
+	return state == State.VEHICLE and vehicle != null
+
+
+func _vehicle_side_yaw() -> float:
+	# Blick zum Fahrzeug (vom Einstiegspunkt zur Sitzmitte)
+	var seat_pos := vehicle.seat_node(vseat).global_position if vehicle.seat_node(vseat) else vehicle.global_position
+	var dir := seat_pos - global_position
+	dir.y = 0.0
+	if dir.length_squared() < 0.01:
+		dir = vehicle.global_transform.basis.x
+	dir = dir.normalized()
 	return atan2(-dir.x, -dir.z)
 
 
 func _physics_vehicle(delta: float) -> void:
-	var car := vehicle
-	if car == null or not is_instance_valid(car):
+	var v := vehicle
+	if v == null or not is_instance_valid(v):
 		_leave_vehicle_now()
 		return
 	_vt += delta
-	var cm := car.model
+	var door := v.seat_door(vseat)
 	match vphase:
 		VPhase.APPROACH:
 			var t := clampf(_vt / _v_dur, 0.0, 1.0)
-			var target := car.stand_point()
-			global_position = _v_from.lerp(target, smoothstep(0.0, 1.0, t))
-			_turn_towards(_car_side_yaw(), 12.0, delta)
+			var target := v.seat_stand_point(vseat)
+			var p := _v_from.lerp(target, smoothstep(0.0, 1.0, t))
+			if v is Boat:
+				p.y += sin(t * PI) * 0.25
+			global_position = p
+			_turn_towards(_vehicle_side_yaw(), 12.0, delta)
 			if t >= 1.0:
-				_next_vphase(VPhase.OPEN)
-				Game.play_sfx("car_door_open", cm.door_handle(), -2.0)
+				if door >= 0:
+					_next_vphase(VPhase.OPEN)
+					Game.play_sfx("car_door_open", v.door_handle(door), -2.0)
+				else:
+					_begin_get_in()
 		VPhase.OPEN:
 			var t := clampf(_vt / 0.42, 0.0, 1.0)
-			cm.door_angle = t
-			global_position = car.stand_point()
-			_turn_towards(_car_side_yaw(), 14.0, delta)
+			v.set_door_open(door, maxf(v.door_open_amount(door), t))
+			global_position = v.seat_stand_point(vseat)
+			_turn_towards(_vehicle_side_yaw(), 14.0, delta)
 			if t >= 1.0:
 				_begin_get_in()
 		VPhase.GET_IN:
-			global_position = car.global_position
-			if _vt >= 0.85:
-				_next_vphase(VPhase.CLOSE)
-				Game.play_sfx("engine_start", car.global_position, -3.0)
-				_v_engine_timer = 0.85
+			global_position = v.global_position
+			if _vt >= v.get_in_time(vseat):
+				if door >= 0:
+					_next_vphase(VPhase.CLOSE)
+				else:
+					_seated()
+				if vseat == 0:
+					Game.play_sfx("engine_start" if not v.is_boat() else "boat_start", v.global_position, -3.0)
+					_v_engine_timer = 0.85 if door >= 0 else 0.5
 		VPhase.CLOSE:
-			global_position = car.global_position
+			global_position = v.global_position
 			var t := clampf(_vt / 0.38, 0.0, 1.0)
-			cm.door_angle = 1.0 - t
+			v.set_door_open(door, 1.0 - t)
 			if t >= 1.0:
-				Game.play_sfx("car_door_close", cm.door_handle(), 0.0)
-				_next_vphase(VPhase.DRIVE)
-				car.set_active(true)
+				Game.play_sfx("car_door_close", v.door_handle(door), 0.0)
+				_seated()
 		VPhase.DRIVE:
-			global_position = car.global_position
-			if controlled:
-				car.throttle_in = Input.get_action_strength("move_forward")
-				car.brake_in = Input.get_action_strength("move_back")
-				car.steer_in = Input.get_axis("move_right", "move_left")
-				car.handbrake_in = Input.is_action_pressed("handbrake")
-				car.horn_in = Input.is_action_pressed("horn")
-				if Input.is_action_just_pressed("headlights"):
-					car.headlights = not car.headlights
-				if Input.is_action_just_pressed("vehicle_enter") and _vt > 0.3:
-					_request_exit()
-			else:
-				# Nicht mehr gesteuert: anhalten und aussteigen
-				car.throttle_in = 0.0
-				car.steer_in = 0.0
-				car.horn_in = false
-				if _v_exit_point == Vector3.ZERO:
-					_request_exit()
-			if _v_exit_point != Vector3.ZERO:
-				# langsam werden, dann aussteigen
-				car.throttle_in = 0.0
-				car.brake_in = 1.0 if car.forward_speed > 0.3 else 0.0
-				car.handbrake_in = absf(car.forward_speed) < 3.0
-				if absf(car.forward_speed) < 1.2:
-					_next_vphase(VPhase.EXIT_OPEN)
-					car.horn_in = false
-					Game.play_sfx("car_door_open", cm.door_handle(), -2.0)
+			global_position = v.global_position
+			if vseat == 0:
+				_drive_inputs(v)
+			if _v_exit_point != Vector3.ZERO or _v_exit_swim:
+				if vseat == 0:
+					# langsam werden, dann aussteigen
+					v.throttle_in = 0.0
+					v.brake_in = 1.0 if v.forward_speed > 0.3 else 0.0
+					v.handbrake_in = absf(v.forward_speed) < 3.0
+					v.horn_in = false
+				if absf(v.forward_speed) < (1.2 if not v.is_boat() else 2.2) or (v is Car and (v as Car).sunk):
+					if door >= 0:
+						_next_vphase(VPhase.EXIT_OPEN)
+						Game.play_sfx("car_door_open", v.door_handle(door), -2.0)
+					else:
+						_begin_get_out()
 		VPhase.EXIT_OPEN:
-			global_position = car.global_position
-			car.throttle_in = 0.0
-			car.brake_in = 0.0
-			car.handbrake_in = true
+			global_position = v.global_position
+			if vseat == 0:
+				v.throttle_in = 0.0
+				v.brake_in = 0.0
+				v.handbrake_in = true
 			var t := clampf(_vt / 0.38, 0.0, 1.0)
-			cm.door_angle = t
+			v.set_door_open(door, maxf(v.door_open_amount(door), t))
 			if t >= 1.0:
 				_begin_get_out()
 		VPhase.GET_OUT:
-			global_position = car.global_position
-			if _vt >= 0.8:
+			global_position = v.global_position
+			if _vt >= v.get_in_time(vseat) * 0.94:
 				_finish_exit()
 		VPhase.EXIT_CLOSE:
 			var t := clampf(_vt / 0.36, 0.0, 1.0)
-			cm.door_angle = 1.0 - t
+			if door >= 0:
+				# Nur schließen, wenn niemand sonst diese Tür gerade benutzt
+				if not _door_in_use_by_other(v, door):
+					v.set_door_open(door, 1.0 - t)
 			if t >= 1.0:
-				Game.play_sfx("car_door_close", cm.door_handle(), 0.0)
+				if door >= 0:
+					Game.play_sfx("car_door_close", v.door_handle(door), 0.0)
 				vehicle = null
 				vphase = VPhase.NONE
-				state = State.NORMAL
+				state = State.NORMAL if not _v_exit_swim else State.SWIM
+				_v_exit_swim = false
 				_regrab_timer = 0.3
 	if _v_engine_timer > 0.0:
 		_v_engine_timer -= delta
-		if _v_engine_timer <= 0.0 and vehicle != null:
+		if _v_engine_timer <= 0.0 and vehicle != null and vseat == 0 and vphase >= VPhase.GET_IN and vphase <= VPhase.DRIVE:
 			vehicle.set_engine(true)
 	velocity = Vector3.ZERO
+
+
+func _door_in_use_by_other(v: Vehicle, door: int) -> bool:
+	for o in v.occupants:
+		if o != null and o != self and o is Player:
+			var op := o as Player
+			if op.vehicle == v and v.seat_door(op.vseat) == door and (op.vphase == VPhase.OPEN or op.vphase == VPhase.GET_IN or op.vphase == VPhase.EXIT_OPEN or op.vphase == VPhase.GET_OUT):
+				return true
+	return false
+
+
+func _drive_inputs(v: Vehicle) -> void:
+	if controlled:
+		v.throttle_in = Input.get_action_strength("move_forward")
+		v.brake_in = Input.get_action_strength("move_back")
+		v.steer_in = Input.get_axis("move_right", "move_left")
+		v.handbrake_in = Input.is_action_pressed("handbrake")
+		v.horn_in = Input.is_action_pressed("horn")
+		if Input.is_action_just_pressed("headlights"):
+			v.headlights = not v.headlights
+		if Input.is_action_just_pressed("vehicle_enter") and _vt > 0.3:
+			request_vehicle_exit()
+		# Im Meer versunkenes Auto: sofort raus (schwimmen)
+		if v is Car and (v as Car).sunk and _v_exit_point == Vector3.ZERO and not _v_exit_swim:
+			request_vehicle_exit()
+	else:
+		# Nicht mehr gesteuert: anhalten und aussteigen
+		v.throttle_in = 0.0
+		v.steer_in = 0.0
+		v.horn_in = false
+		if _v_exit_point == Vector3.ZERO and not _v_exit_swim:
+			request_vehicle_exit()
 
 
 func _next_vphase(p: int) -> void:
@@ -1172,93 +1343,150 @@ func _next_vphase(p: int) -> void:
 	_vt = 0.0
 
 
-## Modell in das Auto umhängen und den Weg zum Sitz vorbereiten.
+func _seated() -> void:
+	_next_vphase(VPhase.DRIVE)
+	if vseat == 0:
+		vehicle.set_active(true)
+
+
+## Modell auf den Sitz umhängen und den Weg dorthin vorbereiten.
 func _begin_get_in() -> void:
-	var cm := vehicle.model
-	model.reparent(cm.seat, true)
+	var sn := vehicle.seat_node(vseat)
+	model.reparent(sn, true)
 	_v_local_from = model.transform
-	_v_local_to = Transform3D(Basis(), Vector3(0.0, -float(model.dims["hips_y"]), 0.0))
+	_v_local_to = _seat_local_transform()
 	_next_vphase(VPhase.GET_IN)
 
 
-func _request_exit() -> void:
-	var car := vehicle
-	var candidates := [car.stand_point(), car.stand_point_right(),
-		car.global_transform * Vector3(0.0, 0.0, 3.2), car.global_transform * Vector3(0.0, 0.0, -3.3)]
-	for p in candidates:
+## Lage des Modells relativ zum Sitzknoten (Hüfte auf dem Sitzpunkt).
+func _seat_local_transform() -> Transform3D:
+	var hips: float = model.dims["hips_y"]
+	match vehicle.seat_mode(vseat):
+		CharacterModel.Mode.CHAIR:
+			return Transform3D(Basis(), Vector3(0.0, -hips + 0.04, 0.06))
+		CharacterModel.Mode.LOUNGE:
+			return Transform3D(Basis(), Vector3(0.0, -hips + 0.02, 0.0))
+		CharacterModel.Mode.STRADDLE:
+			return Transform3D(Basis(), Vector3(0.0, -hips + 0.02, 0.0))
+	return Transform3D(Basis(), Vector3(0.0, -hips, 0.0))
+
+
+## Aussteigen anfordern (Fahrer per F, Mitfahrer durch ihre KI). Sucht einen freien Platz daneben;
+## auf dem Wasser ohne Steg in der Nähe geht es schwimmend weiter.
+func request_vehicle_exit() -> void:
+	var v := vehicle
+	if v == null or vphase != VPhase.DRIVE:
+		return
+	for p in v.exit_points(vseat):
 		var pos: Vector3 = p
-		var ground := _ground_height_below(pos + Vector3.UP * 1.5, 4.0)
-		if ground > -INF:
-			pos.y = ground
+		var ground := _ground_height_below(pos + Vector3.UP * 2.5, 6.0)
+		if ground == -INF:
+			continue
+		if v.is_boat() or pos.z > CityLayout.QUAY_Z - 8.0:
+			# Steg/Kai/Strand nur, wenn der Boden über dem Wasser liegt
+			if ground < OceanWaves.height(pos.x, pos.z) - 0.6:
+				continue
+		pos.y = ground
 		if _capsule_free(pos, model.stand_height):
 			_v_exit_point = pos
 			return
-	_v_exit_point = car.global_position + Vector3.UP * 2.4
+	# Kein Land in der Nähe: ins Wasser (Boot) bzw. neben/über das Auto
+	if v.is_boat() or _over_sea(v.global_position):
+		var side := v.global_transform.basis.x * (-1.0 if vseat % 2 == 0 else 1.0)
+		_v_exit_point = v.global_position + side * (2.0 if v.kind == "jetski" else 3.2)
+		_v_exit_swim = true
+		return
+	_v_exit_point = v.global_position + Vector3.UP * 2.4
+
+
+func _over_sea(p: Vector3) -> bool:
+	return p.z > CityLayout.QUAY_Z - 8.0 and _ground_height_below(p + Vector3.UP * 2.0, 40.0) < OceanWaves.height(p.x, p.z) - 0.8
 
 
 func _begin_get_out() -> void:
-	var cm := vehicle.model
+	var sn := vehicle.seat_node(vseat)
 	_v_local_from = model.transform
-	var seat_xf := cm.seat.global_transform
-	var stand_local := seat_xf.affine_inverse() * vehicle.stand_point()
-	var yaw_out := PI * 0.5
-	_v_local_to = Transform3D(Basis(Vector3.UP, yaw_out), stand_local)
+	var seat_xf := sn.global_transform
+	var target := _v_exit_point
+	if _v_exit_swim:
+		target = Vector3(_v_exit_point.x, OceanWaves.height(_v_exit_point.x, _v_exit_point.z) - SWIM_DEPTH, _v_exit_point.z)
+	var stand_local := seat_xf.affine_inverse() * target
+	var away := target - sn.global_position
+	away.y = 0.0
+	var yaw_world := atan2(-away.x, -away.z) if away.length() > 0.1 else facing_yaw
+	var basis_local := seat_xf.basis.inverse() * Basis(Vector3.UP, yaw_world)
+	_v_local_to = Transform3D(basis_local.orthonormalized(), stand_local)
 	_next_vphase(VPhase.GET_OUT)
 
 
 func _finish_exit() -> void:
-	var car := vehicle
+	var v := vehicle
 	model.reparent(self, false)
 	model.transform = Transform3D()
 	var exit := _v_exit_point
+	if _v_exit_swim:
+		exit.y = OceanWaves.height(exit.x, exit.z) - SWIM_DEPTH
 	_v_exit_point = Vector3.ZERO
 	global_position = exit
-	var away := -car.global_transform.basis.x
-	facing_yaw = atan2(-away.x, -away.z)
+	var away := exit - v.global_position
+	away.y = 0.0
+	if away.length() > 0.1:
+		away = away.normalized()
+		facing_yaw = atan2(-away.x, -away.z)
 	reset_physics_interpolation()
 	model.reset_secondary()
-	_collider.disabled = not controlled
-	car.set_engine(false)
-	car.driver = null
-	car.throttle_in = 0.0
-	car.brake_in = 0.0
-	car.steer_in = 0.0
-	car.horn_in = false
+	_collider.disabled = not controlled and not _ai_physics()
+	if vseat == 0:
+		v.set_engine(false)
+		v.throttle_in = 0.0
+		v.brake_in = 0.0
+		v.steer_in = 0.0
+		v.horn_in = false
+	v.vacate(self)
 	if camera_rig and controlled:
 		camera_rig.snap_behind(facing_yaw)
-	vehicle_exited.emit(car)
+	vehicle_exited.emit(v)
 	_next_vphase(VPhase.EXIT_CLOSE)
 
 
 ## Sofort aussteigen (z. B. beim Zurücksetzen mit R).
 func _leave_vehicle_now() -> void:
 	if vehicle and is_instance_valid(vehicle):
-		vehicle.model.door_angle = 0.0
-		vehicle.set_engine(false)
-		vehicle.driver = null
+		var d := vehicle.seat_door(vseat)
+		if d >= 0:
+			vehicle.set_door_open(d, 0.0)
+		if vseat == 0:
+			vehicle.set_engine(false)
+		vehicle.vacate(self)
 		vehicle_exited.emit(vehicle)
 	if model.get_parent() != self:
 		model.reparent(self, false)
 	model.transform = Transform3D()
-	_collider.disabled = not controlled
+	_collider.disabled = not controlled and not _ai_physics()
 	_v_exit_point = Vector3.ZERO
+	_v_exit_swim = false
 	vehicle = null
 	vphase = VPhase.NONE
 	state = State.NORMAL
 
 
+## Fährt gerade selbst ein Fahrzeug (Fahrersitz).
 func is_driving() -> bool:
-	return state == State.VEHICLE and vehicle != null and vphase >= VPhase.GET_IN and vphase <= VPhase.GET_OUT
+	return state == State.VEHICLE and vehicle != null and vseat == 0 and vphase >= VPhase.GET_IN and vphase <= VPhase.GET_OUT
 
 
 func _update_model_vehicle(delta: float) -> void:
-	var cm: CarModel = vehicle.model if vehicle else null
+	var v := vehicle
 	model.speed = 0.0
 	model.on_floor = true
 	model.vertical_speed = 0.0
 	model.turn_rate = 0.0
 	model.crouch_target = 0.0
 	model.exhaustion = 1.0 - stamina / max_stamina
+	var seat_mode: int = v.seat_mode(vseat) if v else CharacterModel.Mode.SIT
+	var grips: Array[Vector3] = []
+	if v:
+		grips = v.driver_grips() if vseat == 0 else v.passenger_grips(vseat)
 	match vphase:
 		VPhase.APPROACH:
 			model.position = Vector3.ZERO
@@ -1270,38 +1498,43 @@ func _update_model_vehicle(delta: float) -> void:
 			model.position = Vector3.ZERO
 			model.rotation.y = facing_yaw
 			model.mode = CharacterModel.Mode.LOCOMOTION
-			if cm:
-				model.hand_target_r = cm.door_handle()
-				model.hand_target_l = cm.door_handle()
+			if v:
+				var dh := v.door_handle(v.seat_door(vseat))
+				model.hand_target_r = dh
+				model.hand_target_l = dh
 			model.ik_target_weight = 0.0
 		VPhase.GET_IN, VPhase.GET_OUT:
-			var t := clampf(_vt / 0.85 if vphase == VPhase.GET_IN else _vt / 0.8, 0.0, 1.0)
+			var dur := v.get_in_time(vseat) if v else 0.85
+			var t := clampf(_vt / dur if vphase == VPhase.GET_IN else _vt / (dur * 0.94), 0.0, 1.0)
 			var e := smoothstep(0.0, 1.0, t)
 			var from := _v_local_from
 			var to := _v_local_to
 			var pos := from.origin.lerp(to.origin, e)
-			# kleiner Bogen nach oben beim Ein-/Aussteigen
-			pos.y += sin(t * PI) * 0.12
+			# kleiner Bogen nach oben beim Ein-/Aussteigen (bei Booten ein Hüpfer)
+			pos.y += sin(t * PI) * (0.12 if v == null or not v.is_boat() else 0.45)
 			model.transform = Transform3D(from.basis.slerp(to.basis, smoothstep(0.1, 0.9, t)), pos)
-			model.mode = CharacterModel.Mode.CAR_ENTER
+			model.mode = CharacterModel.Mode.CAR_ENTER if seat_mode == CharacterModel.Mode.SIT else seat_mode
 			model.climb_progress = t if vphase == VPhase.GET_IN else 1.0 - t
-			if cm:
-				var grips := cm.steering_grips()
+			if vphase == VPhase.GET_OUT and seat_mode != CharacterModel.Mode.SIT:
+				model.mode = CharacterModel.Mode.LOCOMOTION if t > 0.6 else seat_mode
+			if grips.size() == 2:
 				model.hand_target_l = grips[0]
 				model.hand_target_r = grips[1]
 			var hold := smoothstep(0.65, 1.0, t) if vphase == VPhase.GET_IN else 1.0 - smoothstep(0.0, 0.3, t)
-			model.ik_target_weight = hold
+			model.ik_target_weight = hold if grips.size() == 2 else 0.0
 		VPhase.CLOSE, VPhase.DRIVE, VPhase.EXIT_OPEN:
-			model.transform = _v_local_to if vphase != VPhase.EXIT_OPEN else model.transform
-			model.mode = CharacterModel.Mode.SIT
-			if cm:
-				var grips := cm.steering_grips()
+			if vphase != VPhase.EXIT_OPEN:
+				model.transform = _v_local_to
+			model.mode = seat_mode
+			if grips.size() == 2:
 				model.hand_target_l = grips[0]
 				model.hand_target_r = grips[1]
-			model.ik_target_weight = 1.0 if vphase != VPhase.EXIT_OPEN else 1.0 - clampf(_vt / 0.3, 0.0, 1.0)
+				model.ik_target_weight = 1.0 if vphase != VPhase.EXIT_OPEN else 1.0 - clampf(_vt / 0.3, 0.0, 1.0)
+			else:
+				model.ik_target_weight = 0.0
 		VPhase.EXIT_CLOSE:
 			model.position = Vector3.ZERO
 			model.rotation.y = facing_yaw
-			model.mode = CharacterModel.Mode.LOCOMOTION
+			model.mode = CharacterModel.Mode.LOCOMOTION if not _v_exit_swim else CharacterModel.Mode.SWIM
 			model.ik_target_weight = 0.0
 	model.animate(delta)

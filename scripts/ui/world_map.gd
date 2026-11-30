@@ -78,21 +78,26 @@ class MapView extends Control:
 		queue_redraw()
 
 	func _clamp() -> void:
-		# Karte möglichst bildfüllend halten
+		# Karte möglichst bildfüllend halten (Stadt + Strandviertel + etwas Meer)
 		var half := size * 0.5 / zoom
+		var lo := Vector2(-300.0, -300.0)
+		var hi := Vector2(300.0, 700.0)
 		for axis in range(2):
-			var lim := 300.0 - half[axis]
-			if lim <= 0.0:
-				center[axis] = 0.0
+			var a := lo[axis] + half[axis]
+			var b := hi[axis] - half[axis]
+			if a > b:
+				center[axis] = (lo[axis] + hi[axis]) * 0.5
 			else:
-				center[axis] = clampf(center[axis], -lim, lim)
+				center[axis] = clampf(center[axis], a, b)
 
 	func _draw() -> void:
 		var m := owner_map
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.8, 0.86, 0.76))
+		var sea_tl := world_to_screen(Vector2(-4000.0, 478.0))
+		draw_rect(Rect2(sea_tl, Vector2(8000.0, 6000.0) * zoom), MapRenderer.WATER_DEEP)
 		if m.map_texture:
-			var k := MapRenderer.WORLD / MapRenderer.PX * zoom
-			var origin := world_to_screen(Vector2(MapRenderer.ORIGIN, MapRenderer.ORIGIN))
+			var k := zoom / MapRenderer.PX_PER_M
+			var origin := world_to_screen(MapRenderer.ORIGIN)
 			draw_set_transform(origin, 0.0, Vector2(k, k))
 			draw_texture(m.map_texture, Vector2.ZERO)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -187,7 +192,7 @@ func _ready() -> void:
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 14)
 	vb.add_child(top)
-	top.add_child(UiStyle.label("Karte von Sonnental", 30, Game.font_black))
+	top.add_child(UiStyle.label("Karte von Sonnental & Sonnenstrand", 30, Game.font_black))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(spacer)

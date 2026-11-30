@@ -36,6 +36,7 @@ var _sphere: SphereShape3D
 var _car_zoom := 6.6
 var _orbit_hold := 0.0
 var _in_car := false
+var _last_vehicle: Vehicle
 
 
 func _ready() -> void:
@@ -133,7 +134,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_WHEEL_DOWN:
 				if mb.pressed:
 					if _in_car:
-						_car_zoom = minf(15.0, _car_zoom * 1.12)
+						_car_zoom = minf(30.0, _car_zoom * 1.12)
 					else:
 						_zoom = minf(max_distance, _zoom * 1.12)
 	elif event is InputEventMouseMotion and (_lmb or _rmb):
@@ -192,11 +193,27 @@ func _on_target_landed(impact: float) -> void:
 		_shake = maxf(_shake, clampf((impact - 8.0) / 9.0, 0.0, 1.0))
 
 
-## Das Auto, dem die Kamera folgt (wenn der Spieler fährt).
-func current_vehicle() -> Car:
+## Das Fahrzeug, dem die Kamera folgt (wenn der Spieler fährt).
+func current_vehicle() -> Vehicle:
 	if target and target.is_driving():
 		return target.vehicle
 	return null
+
+
+## Kamera-Abstand und Blickhöhe je Fahrzeugtyp
+static func vehicle_cam(v: Vehicle) -> Vector2:
+	match v.kind:
+		"yacht":
+			return Vector2(17.0, 4.2)
+		"jetski":
+			return Vector2(5.4, 1.35)
+		"pickup":
+			return Vector2(7.6, 2.1)
+		"family":
+			return Vector2(7.2, 1.9)
+		"sports":
+			return Vector2(6.3, 1.35)
+	return Vector2(6.6, 1.6)
 
 
 func shake(amount: float) -> void:
@@ -209,8 +226,12 @@ func _process(delta: float) -> void:
 	var car := current_vehicle()
 	_in_car = car != null
 	if car:
+		if car != _last_vehicle:
+			_last_vehicle = car
+			_car_zoom = vehicle_cam(car).x
 		_process_vehicle(car, delta)
 		return
+	_last_vehicle = null
 	var dragging := _lmb or _rmb
 	if _returning:
 		yaw = lerp_angle(yaw, _move_yaw, 1.0 - exp(-7.0 * delta))
@@ -225,7 +246,7 @@ func _process(delta: float) -> void:
 	_update_transform(delta)
 
 
-func _process_vehicle(car: Car, delta: float) -> void:
+func _process_vehicle(car: Vehicle, delta: float) -> void:
 	if _lmb or _rmb:
 		_orbit_hold = 1.3
 	else:
@@ -249,7 +270,7 @@ func _update_transform(delta: float) -> void:
 	var desired: Vector3
 	if car:
 		origin = car.get_global_transform_interpolated().origin if delta > 0.0 else car.global_position
-		desired = origin + Vector3.UP * 1.6
+		desired = origin + Vector3.UP * vehicle_cam(car).y
 	else:
 		origin = target.get_global_transform_interpolated().origin if delta > 0.0 else target.global_position
 		desired = origin + Vector3.UP * target.get_camera_pivot_height()
@@ -279,6 +300,12 @@ func _update_transform(delta: float) -> void:
 	else:
 		_cam_dist = lerpf(_cam_dist, allowed, 1.0 - exp(-5.0 * delta))
 	camera.position = Vector3(0.0, 0.0, maxf(_cam_dist, 0.2))
+	# Nie unter die Wasseroberfläche (Meer)
+	var cp := camera.global_position
+	if cp.z > CityLayout.QUAY_Z - 8.0:
+		var wh := OceanWaves.height(cp.x, cp.z) + 0.35
+		if cp.y < wh:
+			camera.global_position = Vector3(cp.x, wh, cp.z)
 
 	if _shake > 0.0:
 		camera.position += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * _shake * 0.06

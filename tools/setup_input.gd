@@ -66,6 +66,7 @@ func _init() -> void:
 	for layer in LAYERS:
 		ProjectSettings.set_setting("layer_names/3d_physics/layer_%d" % layer, LAYERS[layer])
 	ProjectSettings.set_setting("shader_globals/city_night", {"type": "float", "value": 0.0})
+	ProjectSettings.set_setting("shader_globals/ocean_time", {"type": "float", "value": 0.0})
 	# Spielstände & Einstellungen unter %APPDATA%/ProjektLeben (Windows) bzw. ~/.local/share/ProjektLeben
 	ProjectSettings.set_setting("application/config/use_custom_user_dir", true)
 	ProjectSettings.set_setting("application/config/custom_user_dir_name", "ProjektLeben")

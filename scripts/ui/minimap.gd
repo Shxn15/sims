@@ -62,12 +62,17 @@ func _draw() -> void:
 		return
 	var yaw := _yaw()
 	var o := nav.origin_position() if nav else player.global_position
+	# Meer jenseits der Kartentextur (Süden)
+	var sea := PackedVector2Array()
+	for c2: Vector2 in [Vector2(-4000, 478), Vector2(4000, 478), Vector2(4000, 6000), Vector2(-4000, 6000)]:
+		sea.append(world_to_screen(Vector3(c2.x, 0, c2.y)))
+	draw_colored_polygon(sea, MapRenderer.WATER_DEEP)
 	if map_texture:
-		var k := MapRenderer.WORLD / MapRenderer.PX * _scale
+		var k := _scale / MapRenderer.PX_PER_M
 		var rot := Transform2D(yaw, Vector2.ZERO)
 		var x_axis := rot.basis_xform(Vector2(k, 0))
 		var y_axis := rot.basis_xform(Vector2(0, k))
-		var origin := _center() + rot.basis_xform((Vector2(MapRenderer.ORIGIN, MapRenderer.ORIGIN) - Vector2(o.x, o.z)) * _scale)
+		var origin := _center() + rot.basis_xform((MapRenderer.ORIGIN - Vector2(o.x, o.z)) * _scale)
 		draw_set_transform_matrix(Transform2D(x_axis, y_axis, origin))
 		draw_texture(map_texture, Vector2.ZERO)
 		draw_set_transform_matrix(Transform2D.IDENTITY)

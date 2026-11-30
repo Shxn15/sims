@@ -8,7 +8,7 @@ extends Node3D
 ## und ruft animate(delta) auf. Dadurch läuft die Animation synchron zur Physik und wird von der
 ## Physik-Interpolation geglättet.
 
-enum Mode { LOCOMOTION, JUMP_GRAB, HANG, CLIMB_UP, MANTLE, SIT, CAR_ENTER, CHAIR }
+enum Mode { LOCOMOTION, JUMP_GRAB, HANG, CLIMB_UP, MANTLE, SIT, CAR_ENTER, CHAIR, SWIM, STRADDLE, LOUNGE }
 
 ## Armhaltung beim Tragen (Schulter nach vorne, Ellbogen gebeugt)
 const CARRY_SHOULDER := 0.42
@@ -890,6 +890,12 @@ func animate(delta: float) -> void:
 			pose = _pose_car_enter(climb_progress)
 		Mode.CHAIR:
 			pose = _pose_chair()
+		Mode.SWIM:
+			pose = _pose_swim()
+		Mode.STRADDLE:
+			pose = _pose_straddle()
+		Mode.LOUNGE:
+			pose = _pose_lounge()
 		_:
 			pose = _pose_locomotion()
 	if _blend_t < 1.0:
@@ -1219,6 +1225,80 @@ func _pose_chair() -> Dictionary:
 	return p
 
 
+## Schwimmen: in Bewegung Kraulen (Körper fast waagrecht, Kopf über Wasser), sonst Wassertreten.
+## Der Ursprung liegt dabei SWIM_DEPTH unter der Wasseroberfläche (siehe Player).
+func _pose_swim() -> Dictionary:
+	var p := _zero_pose()
+	var m := clampf(_spd / 1.2, 0.0, 1.0)
+	var ph := _t * (2.2 + m * 1.6)
+	var breath := sin(_t * 1.5)
+	# Körperneigung und Höhe der Hüfte (Wassertreten tiefer, Kraulen flach an der Oberfläche)
+	p["hips_pos"] = Vector3(0.0, lerpf(-0.26, 0.12, m), 0.0)
+	p["hips"] = Vector3(-1.12 * m, 0.0, sin(ph) * 0.12 * m)
+	p["spine"] = Vector3(0.06 * m, 0.0, 0.0)
+	p["chest"] = Vector3(breath * 0.02, sin(ph) * 0.18 * m, 0.0)
+	p["head"] = Vector3(0.95 * m - 0.05, _look_yaw * (1.0 - m) * 0.6, 0.0)
+	for side in range(2):
+		var sg := -1.0 if side == 0 else 1.0
+		var aph := ph + (0.0 if side == 0 else PI)
+		# Kraulen: Arme kreisen abwechselnd über den Kopf nach vorne
+		var crawl_sh := Vector3(1.55 + 1.55 * sin(aph), 0.0, sg * (0.18 + 0.12 * maxf(0.0, cos(aph))))
+		var crawl_el := 0.25 + 0.5 * maxf(0.0, -sin(aph))
+		# Wassertreten: Arme seitlich, kleine Paddelbewegungen
+		var tread_sh := Vector3(0.45 + sin(_t * 2.4 + side) * 0.18, 0.0, sg * (0.95 + sin(_t * 2.4) * 0.12))
+		var tread_el := 0.55 + sin(_t * 2.4 + 0.6) * 0.15
+		p[_j("shoulder", side)] = tread_sh.lerp(crawl_sh, m)
+		p[_j("elbow", side)] = Vector3(lerpf(tread_el, crawl_el, m), 0, 0)
+		p[_j("wrist", side)] = Vector3(0, 0, -sg * 0.3)
+		p[_j("fingers", side)] = Vector3(0, 0, -sg * 0.2)
+		# Beine: Kraul-Beinschlag bzw. Radfahren
+		var kick := sin(ph * 2.0 + (0.0 if side == 0 else PI))
+		var cyc := sin(_t * 2.6 + (0.0 if side == 0 else PI))
+		p[_j("hip", side)] = Vector3(lerpf(0.45 + cyc * 0.35, kick * 0.28, m), 0, sg * lerpf(0.12, 0.05, m))
+		p[_j("knee", side)] = Vector3(lerpf(-0.7 - cyc * 0.45, -0.15 - maxf(0.0, kick) * 0.3, m), 0, 0)
+		p[_j("ankle", side)] = Vector3(lerpf(0.1, 0.55, m), 0, 0)
+	return p
+
+
+## Rittlings sitzen (Jetski): Beine gespreizt, Knie gebeugt, Füße in den Fußrasten,
+## Oberkörper leicht nach vorne. Hände per IK am Lenker bzw. am Fahrer.
+func _pose_straddle() -> Dictionary:
+	var p := _zero_pose()
+	var breath := sin(_t * 1.6)
+	p["spine"] = Vector3(-0.16, 0, 0)
+	p["chest"] = Vector3(-0.05 + breath * 0.01, 0, 0)
+	p["head"] = Vector3(0.12, _look_yaw * 0.3, 0)
+	for side in range(2):
+		var sg := -1.0 if side == 0 else 1.0
+		p[_j("hip", side)] = Vector3(1.05, 0, sg * 0.42)
+		p[_j("knee", side)] = Vector3(-1.45, 0, 0)
+		p[_j("ankle", side)] = Vector3(0.25, 0, -sg * 0.1)
+		p[_j("shoulder", side)] = Vector3(0.95, 0, sg * 0.25)
+		p[_j("elbow", side)] = Vector3(0.6, 0, 0)
+		p[_j("wrist", side)] = Vector3(0, 0, -sg * 0.3)
+		p[_j("fingers", side)] = Vector3(0, 0, -sg * 0.9)
+	return p
+
+
+## Zurückgelehnt liegen (Sonnenliege, Sonnendeck der Yacht): Beine lang, Oberkörper schräg.
+func _pose_lounge() -> Dictionary:
+	var p := _zero_pose()
+	var breath := sin(_t * 1.2)
+	p["spine"] = Vector3(0.95, 0, 0)
+	p["chest"] = Vector3(0.05 + breath * 0.015, 0, 0)
+	p["head"] = Vector3(-0.55, _look_yaw * 0.4, 0)
+	for side in range(2):
+		var sg := -1.0 if side == 0 else 1.0
+		p[_j("hip", side)] = Vector3(1.5, 0, sg * 0.08)
+		p[_j("knee", side)] = Vector3(-0.08 - (0.35 if side == 1 else 0.0), 0, 0)
+		p[_j("ankle", side)] = Vector3(-0.4, 0, -sg * 0.1)
+		p[_j("shoulder", side)] = Vector3(-0.2, 0, sg * 0.35)
+		p[_j("elbow", side)] = Vector3(0.35, 0, 0)
+		p[_j("wrist", side)] = Vector3(0, 0, -sg * 0.2)
+		p[_j("fingers", side)] = Vector3(0, 0, -sg * 0.5)
+	return p
+
+
 func _apply_pose(p: Dictionary) -> void:
 	hips.position = _hips_rest + (p["hips_pos"] as Vector3)
 	hips.rotation = p["hips"]
@@ -1248,7 +1328,7 @@ func _apply_ik() -> void:
 		push = smoothstep(0.25, 0.55, climb_progress)
 	elif mode == Mode.MANTLE:
 		push = 1.0
-	var seated := mode == Mode.SIT or mode == Mode.CAR_ENTER
+	var seated := mode == Mode.SIT or mode == Mode.CAR_ENTER or mode == Mode.STRADDLE
 	for side in range(2):
 		var sg := -1.0 if side == 0 else 1.0
 		var pole := Vector3(sg * 1.0, -0.4, 0.5).lerp(Vector3(sg * 0.55, -0.15, 1.0), push).normalized()

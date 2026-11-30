@@ -24,6 +24,26 @@ const PASTELS: Array[Color] = [
 	Color(0.95, 0.55, 0.5), Color(0.5, 0.72, 0.95), Color(0.55, 0.82, 0.6), Color(0.98, 0.8, 0.4),
 	Color(0.75, 0.6, 0.9), Color(0.4, 0.75, 0.75), Color(0.95, 0.65, 0.8), Color(0.62, 0.5, 0.4),
 ]
+## Küstenhäuser im Strandviertel: weiß/pastell verputzt, Terrakotta-Dächer (mediterraner Stil wie in Miami)
+const COAST_WALLS: Array[Color] = [
+	Color(0.98, 0.96, 0.92), Color(0.97, 0.72, 0.72), Color(0.6, 0.86, 0.84), Color(0.98, 0.86, 0.55),
+	Color(0.98, 0.96, 0.92), Color(0.8, 0.74, 0.96), Color(0.99, 0.78, 0.62),
+]
+const COAST_ROOFS: Array[Color] = [Color(0.82, 0.42, 0.26), Color(0.76, 0.36, 0.22), Color(0.88, 0.52, 0.32)]
+const BEACH_SHOPS: Array = [
+	["Surf & Sun", "fashion", Color(0.15, 0.7, 0.8)],
+	["Eisdiele Kokos", "cafe", Color(0.98, 0.55, 0.7)],
+	["Bademoden Bikini", "fashion", Color(0.98, 0.42, 0.3)],
+	["Sonnenbrillen", "books", Color(0.3, 0.3, 0.4)],
+	["Cocktailbar Mojito", "cafe", Color(0.35, 0.78, 0.4)],
+	["Fischrestaurant", "cafe", Color(0.2, 0.5, 0.85)],
+	["Souvenirs", "toys", Color(0.98, 0.7, 0.25)],
+	["Saftbar Mango", "cafe", Color(0.98, 0.6, 0.2)],
+	["Tattoo Studio", "salon", Color(0.45, 0.3, 0.65)],
+	["Galerie Azur", "books", Color(0.3, 0.6, 0.9)],
+	["Strandmode", "fashion", Color(0.95, 0.45, 0.65)],
+	["Café Paradiso", "cafe", Color(0.9, 0.35, 0.45)],
+]
 const SHOPS: Array = [
 	["Bäckerei Krume", "bakery", Color(0.95, 0.75, 0.35)],
 	["Café Sonne", "cafe", Color(0.9, 0.4, 0.35)],
@@ -88,6 +108,14 @@ func build(b: Dictionary, index: int) -> void:
 			_lookout(b)
 		"fastfood":
 			FastFoodBuilding.build(self, b)
+		"deco":
+			CoastBuildings.deco(self, b)
+		"tower":
+			CoastBuildings.tower(self, b)
+		"promenade":
+			CoastBuildings.promenade(self, b)
+		"harbor":
+			CoastBuildings.harbor(self, b)
 
 
 # ============================================================================================
@@ -144,9 +172,9 @@ func light(local_pos: Vector3, energy: float, rng_m: float, kind: String) -> voi
 	geo.lights.append({"pos": xf * local_pos, "energy": energy, "range": rng_m, "kind": kind, "building": bidx})
 
 
-func label(text: String, local_pos: Vector3, yaw_local: float, size: float, col: Color, outline := true) -> void:
+func label(text: String, local_pos: Vector3, yaw_local: float, size: float, col: Color, outline := true, neon := false) -> void:
 	var lxf := xf * Transform3D(Basis(Vector3.UP, yaw_local), local_pos)
-	geo.labels.append({"text": text, "xf": lxf, "size": size, "color": col, "outline": outline})
+	geo.labels.append({"text": text, "xf": lxf, "size": size, "color": col, "outline": outline, "neon": neon})
 
 
 ## Wand im Grundriss von a nach b (lokal x,z), Außennormale out. Höhe y0..y1, Dicke t.
@@ -314,6 +342,11 @@ func _house(b: Dictionary) -> void:
 	if villa and rng.randf() < 0.4:
 		ext_mat = M.MAT_BRICK
 		wall_col = Color(0.82, 0.5, 0.4).lerp(Color(0.95, 0.85, 0.7), rng.randf() * 0.6)
+	var coastal := String(b.get("style", "")) == "coastal"
+	if coastal:
+		wall_col = pick(COAST_WALLS)
+		roof_col = pick(COAST_ROOFS)
+		ext_mat = M.MAT_PLASTER
 	var int_col: Color = Color(0.98, 0.96, 0.9).lerp(pick(WALL_COLORS), 0.35)
 	var shutter: Color = pick(DOOR_COLORS) if rng.randf() < 0.5 else Color(0, 0, 0, 0)
 	roof = MeshBuilder.new()
@@ -419,12 +452,19 @@ func _house(b: Dictionary) -> void:
 			for k in range(4):
 				blob(Vector3(xm - half_w + (k + 0.5) * half_w * 0.5, fh + 0.9, hz + 0.16), 0.13, Vector3(1, 0.8, 1), 700 + k,
 						[Color(1, 0.45, 0.55), Color(1, 0.85, 0.3), Color(0.8, 0.6, 1.0), Color(1, 1, 1)][(k + int(_rnd * 4.0)) % 4])
-	_house_fence(b, hx, hz, setback, door_x)
+	if coastal:
+		_coastal_garden(b, hx, hz, setback, door_x, wall_col)
+	else:
+		_house_fence(b, hx, hz, setback, door_x)
 	prop("mailbox", Transform3D(Basis(), Vector3(door_x + 1.0, 0.0, hz + setback - 0.4)))
-	# Büsche und ein Baum im Garten
+	# Büsche und ein Baum im Garten (im Strandviertel Palmen)
 	prop("bush", Transform3D(Basis().scaled(Vector3.ONE * 0.8), Vector3(-hx - 0.6, 0.15, hz - 0.8)))
 	prop("bush", Transform3D(Basis().scaled(Vector3.ONE * 0.7), Vector3(hx + 0.6, 0.15, -hz + 1.0)))
-	if rng.randf() < 0.8:
+	if coastal:
+		for k in range(2):
+			prop("palm_%d" % rng.randi_range(0, 1), Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.75, 0.95)),
+					Vector3(rng.randf_range(-hx, hx), 0.0, -hz - 2.0 + k * 0.3)))
+	elif rng.randf() < 0.8:
 		prop("tree_%d" % rng.randi_range(0, 2), Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.7, 0.95)),
 				Vector3(rng.randf_range(-hx, hx), 0.0, -hz - 2.2)))
 
@@ -446,6 +486,35 @@ func _house_fence(b: Dictionary, hx: float, hz: float, setback: float, door_x: f
 			prop("fence", Transform3D(Basis(), Vector3(x, 0.0, z)))
 		x += 2.0
 	# Hecken an den Seiten
+	var hedge := Color(0.3, 0.55, 0.25)
+	for sx: float in [-1.0, 1.0]:
+		var xh: float = sx * (plot_w * 0.5 - 0.4)
+		var z0 := -hz - 1.2
+		var z1 := hz + setback - 0.8
+		if z1 - z0 > 1.0:
+			rbox(Vector3(xh, 0.45, (z0 + z1) * 0.5), Vector3(0.6, 0.9, z1 - z0), 0.25, hedge, M.MAT_GRASS)
+
+
+## Vorgarten im Strandviertel: niedrige verputzte Mauer statt Lattenzaun, Palme am Eingang.
+func _coastal_garden(b: Dictionary, hx: float, hz: float, setback: float, door_x: float, wall_col: Color) -> void:
+	var plot_w: float = b["plot_w"]
+	var z := hz + setback - 0.35
+	var gaps: Array = [[door_x - 0.9, door_x + 0.9]]
+	if b.has("drive_x"):
+		var dx: float = b["drive_x"]
+		gaps.append([dx - 1.8, dx + 1.8])
+	var cuts: Array = [-plot_w * 0.5 + 0.2]
+	gaps.sort_custom(func(a: Array, c: Array) -> bool: return float(a[0]) < float(c[0]))
+	for gp in gaps:
+		cuts.append(gp[0])
+		cuts.append(gp[1])
+	cuts.append(plot_w * 0.5 - 0.2)
+	for i in range(0, cuts.size() - 1, 2):
+		var x0: float = cuts[i]
+		var x1: float = cuts[i + 1]
+		if x1 - x0 > 0.3:
+			box(Vector3(x0, 0.0, z - 0.15), Vector3(x1, 0.75, z + 0.15), wall_col, M.MAT_PLASTER, true)
+			box(Vector3(x0 - 0.03, 0.75, z - 0.19), Vector3(x1 + 0.03, 0.83, z + 0.19), Color(0.97, 0.96, 0.93), M.MAT_PLAIN)
 	var hedge := Color(0.3, 0.55, 0.25)
 	for sx: float in [-1.0, 1.0]:
 		var xh: float = sx * (plot_w * 0.5 - 0.4)
@@ -695,11 +764,15 @@ func _shop(b: Dictionary) -> void:
 	var gh := 3.6
 	var uh := 3.2
 	var total := gh + (floors - 1) * uh
-	var brick := rng.randf() < 0.45
+	var deco_style := String(b.get("style", "")) == "deco"
+	var brick := rng.randf() < 0.45 and not deco_style
 	var ext_col: Color = Color(0.78, 0.42, 0.34).lerp(Color(0.9, 0.62, 0.48), rng.randf()) if brick else pick(WALL_COLORS)
+	if deco_style:
+		ext_col = pick(CoastBuildings.PASTEL_WALLS)
 	var ext_mat := M.MAT_BRICK if brick else M.MAT_PLASTER
 	var trim := Color(0.97, 0.96, 0.92)
-	var shop: Array = SHOPS[(_shop_counter + bidx) % SHOPS.size()]
+	var shop_list: Array = BEACH_SHOPS if deco_style else SHOPS
+	var shop: Array = shop_list[(_shop_counter + bidx) % shop_list.size()]
 	_shop_counter += 1
 	var accent: Color = shop[2]
 	var int_col := Color(0.97, 0.95, 0.9)
@@ -756,6 +829,17 @@ func _shop(b: Dictionary) -> void:
 	box(Vector3(-hx + t, fy + gh - 0.12, -hz + t), Vector3(hx - t, fy + gh, hz - t), Color(0.97, 0.97, 0.95), M.MAT_PLASTER, false, null, M.FACE_NY)
 	if rng.randf() < 0.6:
 		box(Vector3(-1.0 + hx * 0.3, fy + total + 0.25, -1.0), Vector3(0.6 + hx * 0.3, fy + total + 1.2, 0.4), Color(0.75, 0.76, 0.78), M.MAT_METAL)
+	if deco_style:
+		# Art déco: Fensterbrauen, Stufengiebel und Neonstreifen in der Akzentfarbe
+		for f in range(floors - 1):
+			var ey := fy + gh + 0.9 + f * uh + 1.62
+			for k in range(n_win):
+				var xc := -hx + w * (k + 0.5) / n_win
+				box(Vector3(xc - 0.85, ey, hz), Vector3(xc + 0.85, ey + 0.1, hz + 0.5), accent, M.MAT_PLAIN)
+		for st in range(2):
+			var sw := w * (0.5 - st * 0.18)
+			box(Vector3(-sw * 0.5, fy + total + 0.85 + st * 0.55, hz - 0.5), Vector3(sw * 0.5, fy + total + 1.4 + st * 0.55, hz), ext_col if st == 0 else accent, M.MAT_PLASTER)
+		box(Vector3(-hx, fy + total + 0.7, hz), Vector3(hx, fy + total + 0.78, hz + 0.06), accent.lightened(0.3), M.MAT_LAMP)
 	# Markise + Schild
 	var aw_y := fy + 2.95
 	var aw_depth := 1.4

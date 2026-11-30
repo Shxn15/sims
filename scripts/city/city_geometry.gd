@@ -5,6 +5,8 @@ extends RefCounted
 
 const CHUNK := 75.0
 const CHUNK_CELLS := 30                 ## Geländezellen pro Chunk (75 m / 2,5 m)
+const CHUNKS_X := 8                     ## 600 m Ost-West
+const CHUNKS_Z := 12                    ## 900 m Nord-Süd (Stadt, Strandviertel, flaches Meer)
 
 var plan: CityPlan
 var rng := RandomNumberGenerator.new()
@@ -33,10 +35,12 @@ func build(p: CityPlan) -> void:
 	_build_buildings()
 	_build_street_props()
 	_build_park_props()
+	BeachGen.new(self).build()
 
 
 func chunk_key(pos: Vector3) -> Vector2i:
-	return Vector2i(clampi(int(floor((pos.x - CityPlan.ORIGIN) / CHUNK)), 0, 7), clampi(int(floor((pos.z - CityPlan.ORIGIN) / CHUNK)), 0, 7))
+	return Vector2i(clampi(int(floor((pos.x - CityPlan.ORIGIN) / CHUNK)), 0, CHUNKS_X - 1),
+			clampi(int(floor((pos.z - CityPlan.ORIGIN) / CHUNK)), 0, CHUNKS_Z - 1))
 
 
 func get_chunk(key: Vector2i) -> Dictionary:
@@ -68,11 +72,10 @@ func add_prop(kind: String, xf: Transform3D) -> void:
 # ============================================================================================
 
 func _build_terrain() -> void:
-	var n := CityPlan.N
 	var h := plan.heights
 	var cell := CityPlan.CELL
-	for cz in range(8):
-		for cx in range(8):
+	for cz in range(CHUNKS_Z):
+		for cx in range(CHUNKS_X):
 			var key := Vector2i(cx, cz)
 			var verts := PackedVector3Array()
 			var normals := PackedVector3Array()
@@ -85,12 +88,12 @@ func _build_terrain() -> void:
 			for j in range(j0, j0 + row):
 				for i in range(i0, i0 + row):
 					var x := plan.vx(i)
-					var z := plan.vx(j)
+					var z := plan.vz(j)
 					var y := h[plan.idx(i, j)]
 					var hl := h[plan.idx(maxi(i - 1, 0), j)]
-					var hr := h[plan.idx(mini(i + 1, n), j)]
+					var hr := h[plan.idx(mini(i + 1, CityPlan.NX), j)]
 					var hd := h[plan.idx(i, maxi(j - 1, 0))]
-					var hu := h[plan.idx(i, mini(j + 1, n))]
+					var hu := h[plan.idx(i, mini(j + 1, CityPlan.NZ))]
 					verts.append(Vector3(x, y, z))
 					normals.append(Vector3(hl - hr, 2.0 * cell, hd - hu).normalized())
 					uvs.append(Vector2(x, z))
@@ -130,7 +133,7 @@ func build_far_terrain() -> Array:
 			var z := -half + j * step
 			var y := plan.natural(x, z) - 0.5
 			# innerhalb der Stadt unter dem Detailgelände verstecken
-			if absf(x) < 299.0 and absf(z) < 299.0:
+			if CityPlan.in_grid(x, z) and absf(x) < 299.0 and z > -299.0 and z < 599.0:
 				y -= 4.0
 			var e := step * 0.5
 			var dx := (plan.natural(x + e, z) - plan.natural(x - e, z)) / (2.0 * e)
@@ -190,9 +193,11 @@ func _build_street_props() -> void:
 			side = -side
 		# Straßenbäume, Bänke, Hydranten auf breiten Gehwegen (abwechselnd zwischen den Laternen)
 		if e.sidewalk >= 2.4:
-			var trees := int(span / 24.0)
+			var coastal_edge := CityLayout.is_coastal(net.point_at(e, (s0 + s1) * 0.5).x, net.point_at(e, (s0 + s1) * 0.5).z)
+			var spacing := 15.0 if coastal_edge else 24.0
+			var trees := int(span / spacing)
 			for k in range(trees):
-				var s := s0 + 12.0 + k * 24.0 + rng.randf_range(-2.0, 2.0)
+				var s := s0 + spacing * 0.5 + k * spacing + rng.randf_range(-2.0, 2.0)
 				if s > s1:
 					break
 				var sd := -1.0 if rng.randf() < 0.5 else 1.0
@@ -203,9 +208,13 @@ func _build_street_props() -> void:
 				if _blocked_by_building(p, 1.6):
 					continue
 				var roll := rng.randf()
-				if zone == "shop" and roll < 0.5:
+				var coastal := CityLayout.is_coastal(p.x, p.z)
+				if (zone == "shop" or zone == "deco_shop") and roll < 0.5:
 					var face := -r * sd
 					add_prop("bench", Transform3D(Basis(Vector3.UP, atan2(face.x, face.z)), p + r * sd * 0.2))
+				elif coastal and roll < 0.92:
+					# Strandviertel: Palmenalleen statt Laubbäume
+					add_prop(_palm_kind(), Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.85, 1.1)), p))
 				elif roll < 0.8:
 					add_prop("tree_%d" % rng.randi_range(0, 2), Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.75, 0.95)), p))
 				elif roll < 0.9:
@@ -260,13 +269,13 @@ func _build_park_props() -> void:
 		var y := plan.height_at(p.x, p.y)
 		var face := -Vector3(dir.x, 0, dir.y)
 		add_prop("bench", Transform3D(Basis(Vector3.UP, atan2(face.x, face.z)), Vector3(p.x, y, p.y)))
-	# Wildwuchs: Bäume auf freien Flächen außerhalb der Bebauung
+	# Wildwuchs: Bäume auf freien Flächen außerhalb der Bebauung (im Strandviertel Palmen)
 	tries = 0
 	var wild := 0
-	while wild < 170 and tries < 6000:
+	while wild < 240 and tries < 9000:
 		tries += 1
 		var x := rng.randf_range(-285.0, 285.0)
-		var z := rng.randf_range(-285.0, 285.0)
+		var z := rng.randf_range(-285.0, 388.0)
 		if maxf(absf(x), absf(z)) < 46.0:
 			continue
 		if plan.road_clearance(x, z) < 3.0:
@@ -275,5 +284,14 @@ func _build_park_props() -> void:
 			continue
 		var y := plan.height_at(x, z)
 		var kind := "tree_3" if (z < -150.0 or rng.randf() < 0.3) else "tree_%d" % rng.randi_range(0, 2)
-		add_prop(kind, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.9, 1.5)), Vector3(x, y - 0.1, z)))
+		var scale := rng.randf_range(0.9, 1.5)
+		if CityLayout.is_coastal(x, z):
+			kind = _palm_kind() if rng.randf() < 0.85 else "bush"
+			scale = rng.randf_range(0.8, 1.15)
+		add_prop(kind, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * scale), Vector3(x, y - 0.1, z)))
 		wild += 1
+
+
+func _palm_kind() -> String:
+	var r := rng.randf()
+	return "palm_0" if r < 0.42 else ("palm_1" if r < 0.7 else "palm_2")

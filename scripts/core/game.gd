@@ -9,11 +9,11 @@ enum Gender { MALE, FEMALE }
 enum Quality { LOW, MEDIUM, HIGH, ULTRA }
 
 const GAME_TITLE := "Projekt Leben"
-const GAME_VERSION := "v0.2"
+const GAME_VERSION := "v0.3"
 const QUALITY_NAMES: Array[String] = ["Niedrig", "Mittel", "Hoch", "Ultra"]
 const SETTINGS_PATH := "user://einstellungen.cfg"
 const SAVE_PATH := "user://spielstand.json"
-const SAVE_VERSION := 2
+const SAVE_VERSION := 3
 const MAX_SIMS := 6
 const START_MONEY := 25000          ## 250,00 € Startkapital pro Figur
 
@@ -30,6 +30,11 @@ var quality: int = Quality.HIGH
 ## Haushalt: alle spielbaren Figuren und welche gerade gesteuert wird
 var household: Array[SimData] = []
 var active_sim := 0
+## Nachbarsfamilie im Strandviertel (Kontakte-App), wird beim ersten Spielstart erzeugt
+var neighbors: Array[SimData] = []
+## Standardauto des Haushalts (Auto-App)
+var home_car_kind := "compact"
+var home_car_paint := Color(0.18, 0.78, 0.86)
 ## Weltzustand, mit dem das nächste Spiel startet (aus dem Spielstand)
 var world_time := 9.0
 var world_day := 1
@@ -205,6 +210,30 @@ func new_household(sims: Array[SimData]) -> void:
 	active_sim = 0
 	world_time = 9.0
 	world_day = 1
+	neighbors = default_neighbors()
+	home_car_kind = "compact"
+	home_car_paint = Color(0.18, 0.78, 0.86)
+
+
+## Familie Sommer: drei Nachbarn im Strandviertel (immer gleich aussehend).
+static func default_neighbors() -> Array[SimData]:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7302
+	var out: Array[SimData] = []
+	var names := [["Sophie Sommer", 1], ["Jonas Sommer", 0], ["Luca Sommer", 0]]
+	for i in range(names.size()):
+		var app := Appearance.random(rng, int(names[i][1]))
+		var s := SimData.create(String(names[i][0]), app)
+		s.id = 100 + i
+		out.append(s)
+	# etwas Persönlichkeit: Sophie mit Sonnenbrille-Look (Brille), Luca jünger/kleiner
+	out[0].appearance["glasses"] = 1
+	out[0].appearance["top_color"] = Appearance.CLOTH_COLORS[10]
+	out[2].appearance["height"] = 0.15
+	out[2].appearance["top"] = 0
+	out[2].appearance["top_color"] = Appearance.CLOTH_COLORS[3]
+	out[2].appearance["bottom"] = 1
+	return out
 
 
 ## Standard-Haushalt mit einer Figur (Schnellstart / Tests).
@@ -233,9 +262,13 @@ func save_game(world: Node = null) -> bool:
 	var sims := []
 	for s in household:
 		sims.append(s.to_dict())
+	var nb := []
+	for s in neighbors:
+		nb.append(s.to_dict())
 	var data := {
 		"version": SAVE_VERSION, "game": GAME_VERSION, "saved_at": Time.get_unix_time_from_system(),
-		"day": world_day, "time": world_time, "active": active_sim, "sims": sims,
+		"day": world_day, "time": world_time, "active": active_sim, "sims": sims, "neighbors": nb,
+		"home_car": {"kind": home_car_kind, "paint": home_car_paint.to_html(false)},
 	}
 	var dir := save_path.get_base_dir()
 	if dir != "" and not DirAccess.dir_exists_absolute(dir):
@@ -272,10 +305,32 @@ func load_game() -> bool:
 	for i in range(list.size()):
 		if list[i].id <= 0:
 			list[i].id = i + 1
+	# Spielstand aus einer älteren Version: die Stadt hat sich verändert -> alle starten zu Hause
+	if str(info.get("game", "")) != GAME_VERSION:
+		for s in list:
+			s.has_pos = false
 	household = list
 	active_sim = clampi(int(info.get("active", 0)), 0, list.size() - 1)
 	world_time = fposmod(float(info.get("time", 9.0)), 24.0)
 	world_day = maxi(1, int(info.get("day", 1)))
+	var nb: Array[SimData] = []
+	for d in info.get("neighbors", []):
+		if d is Dictionary:
+			nb.append(SimData.from_dict(d))
+	neighbors = nb if nb.size() > 0 else default_neighbors()
+	if str(info.get("game", "")) != GAME_VERSION:
+		for s in neighbors:
+			s.has_pos = false
+	var hc: Variant = info.get("home_car", {})
+	home_car_kind = "compact"
+	home_car_paint = Color(0.18, 0.78, 0.86)
+	if hc is Dictionary:
+		var k := str((hc as Dictionary).get("kind", "compact"))
+		if CarModel.SPECS.has(k):
+			home_car_kind = k
+		var pc := str((hc as Dictionary).get("paint", ""))
+		if Color.html_is_valid(pc):
+			home_car_paint = Color.html(pc)
 	return true
 
 
