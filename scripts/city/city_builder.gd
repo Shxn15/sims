@@ -123,6 +123,24 @@ func _mesh_instance(mesh: Mesh, mat: Material, shadow: bool, inst_name: String) 
 	return mi
 
 
+## Automatische Detailstufen (LOD) für ein Chunk-Mesh: entfernte Gebäude und Hänge werden mit weniger
+## Dreiecken gezeichnet (Godot wählt die Stufe nach Bildschirmfehler < 1 Pixel, also ohne sichtbaren Unterschied).
+static func with_lods(am: ArrayMesh) -> ArrayMesh:
+	if am == null or am.get_surface_count() == 0 or "--no-chunk-lod" in OS.get_cmdline_user_args():
+		return am
+	var im := ImporterMesh.new()
+	for si in range(am.get_surface_count()):
+		var arrays := am.surface_get_arrays(si)
+		if arrays[Mesh.ARRAY_INDEX] == null or (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size() < 600:
+			return am
+		im.add_surface(am.surface_get_primitive_type(si), arrays, [], {}, null, "", am.surface_get_format(si))
+	im.generate_lods(25.0, 60.0, [])
+	for si in range(im.get_surface_count()):
+		if im.get_surface_lod_count(si) == 0:
+			return am
+	return im.get_mesh()
+
+
 func _instantiate_chunks() -> void:
 	for key in geo.chunks:
 		var ch: Dictionary = geo.chunks[key]
@@ -131,13 +149,13 @@ func _instantiate_chunks() -> void:
 		if not terrain_arrays.is_empty():
 			var tm := ArrayMesh.new()
 			tm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, terrain_arrays)
-			_mesh_instance(tm, terrain_material, false, "Gelaende_" + tag)
+			_mesh_instance(with_lods(tm), terrain_material, false, "Gelaende_" + tag)
 		var road: MeshBuilder = ch["road"]
 		if not road.is_empty():
 			_mesh_instance(road.commit(), road_material, false, "Strassen_" + tag)
 		var city: MeshBuilder = ch["city"]
 		if not city.is_empty():
-			_mesh_instance(city.commit(), city_material, true, "Stadt_" + tag)
+			_mesh_instance(with_lods(city.commit()), city_material, true, "Stadt_" + tag)
 		var inner: MeshBuilder = ch["interior"]
 		if not inner.is_empty():
 			var mi := _mesh_instance(inner.commit(), city_material, false, "Innen_" + tag)

@@ -71,7 +71,10 @@ func _make_hillshade() -> ImageTexture:
 			var y := h[j * nx + i]
 			var c: Color
 			if y < CityLayout.SEA_LEVEL - 0.05 and z > CityLayout.QUAY_Z - 2.0:
-				c = WATER.lerp(WATER_DEEP, clampf(-y / 8.0, 0.0, 1.0))
+				# zum Kartenrand hin in die Farbe des offenen Meeres (Hintergrund der Karte) übergehen
+				var edge := maxf(smoothstep(CityLayout.Z_MAX - 70.0, CityLayout.Z_MAX, z),
+						smoothstep(CityLayout.X_MAX - 40.0, CityLayout.X_MAX, absf(x)))
+				c = WATER.lerp(WATER_DEEP, maxf(clampf(-y / 8.0, 0.0, 1.0), edge))
 			else:
 				var hl := h[j * nx + maxi(i - 1, 0)]
 				var hr := h[j * nx + mini(i + 1, nx - 1)]

@@ -401,6 +401,122 @@ static func harbor(g: BuildingGen, b: Dictionary) -> void:
 	# Molen aus Felsbrocken: Ostseite (zum Strand) und Westseite
 	_breakwater(g, Vector3(CityLayout.HARBOR_X1 + 1.5, 0, CityLayout.QUAY_Z - 8.0), Vector3(CityLayout.HARBOR_X1 + 4.0, 0, CityLayout.QUAY_Z + 58.0), sea_local, y_world)
 	_breakwater(g, Vector3(-296.0, 0, CityLayout.QUAY_Z + 1.0), Vector3(-292.0, 0, CityLayout.QUAY_Z + 80.0), sea_local, y_world)
+	_harbor_apron(g, b, apron_y)
+
+
+## Kaifläche beleben: Palmeninsel zwischen den Parkreihen, Bootslager (Boote auf Anhängern),
+## Bootskran, Fischimbiss mit Terrasse, Palmenkübel und Bänke an der Kaikante.
+static func _harbor_apron(g: BuildingGen, b: Dictionary, apron_y: float) -> void:
+	var o := Vector3((b["pos"] as Vector3).x, 0.0, (b["pos"] as Vector3).z)
+	var white := Color(0.97, 0.97, 0.95)
+	var curb := Color(0.88, 0.87, 0.84)
+	# Palmeninsel (Hochbeet) südlich der Parkreihe: West- und Ostteil, dazwischen die Zufahrt
+	for seg: Vector2 in [Vector2(-292.0, -234.0), Vector2(-178.0, -158.0)]:
+		var x0 := seg.x - o.x
+		var x1 := seg.y - o.x
+		var z0 := 412.2 - o.z
+		var z1 := 414.4 - o.z
+		g.box(Vector3(x0, apron_y, z0), Vector3(x1, apron_y + 0.4, z1), curb, M.MAT_CONCRETE, true)
+		g.box(Vector3(x0 + 0.25, apron_y + 0.4, z0 + 0.25), Vector3(x1 - 0.25, apron_y + 0.46, z1 - 0.25), Color(0.34, 0.62, 0.26), M.MAT_GRASS)
+		var n := maxi(1, int((x1 - x0) / 8.5))
+		for i in range(n):
+			var px := x0 + (x1 - x0) * (i + 0.5) / n
+			g.prop("palm_%d" % (i % 2), Transform3D(Basis(Vector3.UP, g.rng.randf() * TAU).scaled(Vector3.ONE * g.rng.randf_range(0.85, 1.0)),
+					Vector3(px, apron_y + 0.46, (z0 + z1) * 0.5)))
+		g.prop("bush", Transform3D(Basis().scaled(Vector3.ONE * 0.6), Vector3(x0 + 1.0, apron_y + 0.46, (z0 + z1) * 0.5)))
+		g.prop("bush", Transform3D(Basis().scaled(Vector3.ONE * 0.6), Vector3(x1 - 1.0, apron_y + 0.46, (z0 + z1) * 0.5)))
+	# Bootslager: zwei Reihen Motorboote auf Anhängern (Westteil)
+	var hulls := [Color(0.97, 0.97, 0.95), Color(0.2, 0.42, 0.78), Color(0.95, 0.95, 0.92), Color(0.85, 0.25, 0.22), Color(0.98, 0.98, 0.96), Color(0.15, 0.55, 0.6)]
+	var k := 0
+	for row_z: float in [425.0, 437.5]:
+		for i in range(8):
+			var x := -287.0 + i * 6.0
+			if g.rng.randf() < 0.15:
+				continue
+			_trailer_boat(g, Vector3(x - o.x, apron_y, row_z - o.z), PI if (i + int(row_z)) % 3 == 0 else 0.0, hulls[k % hulls.size()], g.rng.randf_range(5.2, 6.6))
+			k += 1
+	# Bootskran (Portalkran) über einer Slipbahn neben dem Bootslager
+	var cx := -239.5 - o.x
+	var cz := 446.0 - o.z
+	var crane := Color(0.2, 0.42, 0.85)
+	for sx: float in [-3.2, 3.2]:
+		for sz: float in [-2.6, 2.6]:
+			g.box(Vector3(cx + sx - 0.25, apron_y, cz + sz - 0.25), Vector3(cx + sx + 0.25, apron_y + 7.2, cz + sz + 0.25), crane, M.MAT_METAL, true)
+			g.cyl(Vector3(cx + sx, apron_y, cz + sz), 0.42, 0.42, 0.5, 10, Color(0.15, 0.15, 0.17), M.MAT_PLAIN)
+		g.box(Vector3(cx + sx - 0.3, apron_y + 7.2, cz - 2.9), Vector3(cx + sx + 0.3, apron_y + 7.8, cz + 2.9), crane, M.MAT_METAL)
+	for sz: float in [-2.6, 2.6]:
+		g.box(Vector3(cx - 3.5, apron_y + 6.6, cz + sz - 0.2), Vector3(cx + 3.5, apron_y + 7.2, cz + sz + 0.2), crane, M.MAT_METAL)
+	for sx: float in [-1.6, 1.6]:
+		g.box(Vector3(cx + sx - 0.03, apron_y + 3.6, cz - 0.03), Vector3(cx + sx + 0.03, apron_y + 7.2, cz + 0.03), Color(0.2, 0.2, 0.22), M.MAT_METAL)
+	g.box(Vector3(cx - 1.9, apron_y + 3.3, cz - 1.8), Vector3(cx + 1.9, apron_y + 3.6, cz + 1.8), Color(0.25, 0.25, 0.27), M.MAT_METAL)
+	_trailer_boat(g, Vector3(cx, apron_y + 1.5, cz), PI * 0.5, Color(0.97, 0.97, 0.95), 6.0, false)
+	g.label("Bootsservice", Vector3(cx, apron_y + 7.5, cz - 2.95), PI, 0.9, Color(1, 1, 1), true)
+	# Fischimbiss "Fisch & Meer" mit Terrasse (Ostteil, nahe Jetski-Steg)
+	var fx := -170.0 - o.x
+	var fz := 430.0 - o.z
+	var wood := Color(0.55, 0.38, 0.24)
+	g.box(Vector3(fx - 4.5, apron_y, fz - 3.0), Vector3(fx + 4.5, apron_y + 3.0, fz + 3.0), Color(0.62, 0.44, 0.28), M.MAT_WOOD_FLOOR, true)
+	g.box(Vector3(fx - 5.0, apron_y + 3.0, fz - 3.5), Vector3(fx + 5.0, apron_y + 3.3, fz + 3.5), Color(0.95, 0.95, 0.92), M.MAT_PLAIN)
+	# Verkaufsfenster mit Markise zur Terrasse (Süden)
+	g.box(Vector3(fx - 3.4, apron_y + 1.1, fz + 3.0), Vector3(fx + 3.4, apron_y + 2.4, fz + 3.05), Color(0.18, 0.2, 0.24), M.MAT_PLAIN)
+	g.box(Vector3(fx - 3.6, apron_y + 1.0, fz + 3.0), Vector3(fx + 3.6, apron_y + 1.12, fz + 3.5), wood, M.MAT_WOOD_FLOOR)
+	var aw_b := Basis(Vector3.RIGHT, 0.35)
+	for j in range(7):
+		var ax := fx - 3.6 + j * 1.2 + 0.6
+		g.box_xf(Transform3D(aw_b, Vector3(ax, apron_y + 2.75, fz + 3.75)), Vector3(1.2, 0.06, 1.6), white if j % 2 == 0 else Color(0.2, 0.45, 0.85), M.MAT_FABRIC)
+	g.label("Fisch & Meer", Vector3(fx, apron_y + 3.75, fz + 3.52), 0.0, 1.0, Color(0.2, 0.45, 0.85), true)
+	g.label("Fisch & Meer", Vector3(fx, apron_y + 3.75, fz - 3.52), PI, 1.0, Color(0.2, 0.45, 0.85), true)
+	g.light(Vector3(fx, apron_y + 2.6, fz + 4.2), 1.2, 9.0, "shop")
+	for t in range(6):
+		var tx := fx - 5.0 + (t % 3) * 5.0
+		var tz := fz + 7.5 + int(t / 3) * 4.6
+		cafe_table(g, Vector3(tx, apron_y, tz), Color(0.2, 0.45, 0.85) if t % 2 == 0 else white, true)
+	# Platzmitte: runde Palmenbeete mit Sitzkante
+	for px: float in [-229.0, -215.0, -201.0]:
+		for pz: float in [425.0, 438.0]:
+			var c := Vector3(px - o.x, apron_y, pz - o.z)
+			g.cyl(c, 1.5, 1.5, 0.45, 16, curb, M.MAT_CONCRETE)
+			g.cyl(c + Vector3(0, 0.45, 0), 1.25, 1.25, 0.05, 16, Color(0.34, 0.62, 0.26), M.MAT_GRASS)
+			g.geo.add_collision_box(g.bpos, g.xf * Transform3D(Basis(), c + Vector3(0, 0.23, 0)), Vector3(2.6, 0.46, 2.6))
+			g.prop("palm_%d" % (2 if int(px) % 2 == 0 else 0), Transform3D(Basis(Vector3.UP, g.rng.randf() * TAU).scaled(Vector3.ONE * g.rng.randf_range(0.8, 0.95)), c + Vector3(0, 0.5, 0)))
+	# Kaikante: Palmenkübel und Bänke zwischen den Laternen (Stegköpfe frei lassen)
+	for x: float in [-270.0, -258.0, -233.0, -226.0, -202.0, -194.0]:
+		var lx := x - o.x
+		var lz := 450.5 - o.z
+		if absf(x + 270.0) < 1.0 or absf(x + 233.0) < 1.0 or absf(x + 202.0) < 1.0:
+			g.box(Vector3(lx - 0.8, apron_y, lz - 0.8), Vector3(lx + 0.8, apron_y + 0.75, lz + 0.8), Color(0.93, 0.9, 0.84), M.MAT_PLASTER, true)
+			g.box(Vector3(lx - 0.65, apron_y + 0.75, lz - 0.65), Vector3(lx + 0.65, apron_y + 0.8, lz + 0.65), Color(0.4, 0.3, 0.22), M.MAT_PLAIN)
+			g.prop("palm_1", Transform3D(Basis(Vector3.UP, g.rng.randf() * TAU).scaled(Vector3.ONE * 0.8), Vector3(lx, apron_y + 0.8, lz)))
+		else:
+			g.prop("bench", Transform3D(Basis(), Vector3(lx, apron_y, lz + 0.4)))
+
+
+## Motorboot auf einem Anhänger (Rumpf mit Bug, Streifen, Scheibe, Persenning).
+static func _trailer_boat(g: BuildingGen, p: Vector3, yaw: float, hull: Color, length: float, with_trailer := true) -> void:
+	var bs := Basis(Vector3.UP, yaw)
+	var half := length * 0.5
+	var y := p.y
+	if with_trailer:
+		var frame := Color(0.3, 0.32, 0.36)
+		for sx: float in [-0.75, 0.75]:
+			g.box_xf(Transform3D(bs, p + bs * Vector3(sx, 0.55, 0.3)), Vector3(0.12, 0.12, length - 0.6), frame, M.MAT_METAL, false)
+			g.box_xf(Transform3D(bs * Basis(Vector3.FORWARD, PI * 0.5), p + bs * Vector3(sx * 1.25, 0.33, 0.9)), Vector3(0.62, 0.22, 0.62), Color(0.1, 0.1, 0.11), M.MAT_PLAIN)
+		g.box_xf(Transform3D(bs, p + bs * Vector3(0, 0.55, -half - 0.3)), Vector3(0.12, 0.12, 1.4), frame, M.MAT_METAL)
+		g.box_xf(Transform3D(bs, p + bs * Vector3(0, 0.3, -half - 0.95)), Vector3(0.1, 0.5, 0.1), frame, M.MAT_METAL)
+		y += 0.62
+	var base := Vector3(p.x, y, p.z)
+	# Rumpf: unten schmal, oben breit; Bug als zwei schräge Platten
+	g.box_xf(Transform3D(bs, base + bs * Vector3(0, 0.25, 0.35)), Vector3(1.3, 0.5, length - 1.3), hull.darkened(0.1), M.MAT_GLOSSY, with_trailer)
+	g.box_xf(Transform3D(bs, base + bs * Vector3(0, 0.75, 0.25)), Vector3(2.1, 0.5, length - 1.5), hull, M.MAT_GLOSSY, with_trailer)
+	for sx: float in [-1.0, 1.0]:
+		var bow := Basis(Vector3.UP, yaw + sx * 0.5)
+		g.box_xf(Transform3D(bow, base + bs * Vector3(sx * 0.48, 0.62, -half + 0.85)), Vector3(0.12, 0.76, 1.9), hull, M.MAT_GLOSSY)
+	g.box_xf(Transform3D(bs, base + bs * Vector3(0, 0.98, 0.25)), Vector3(2.14, 0.08, length - 1.45), Color(0.2, 0.42, 0.8) if hull.b < 0.6 or hull.r > 0.9 else Color(0.95, 0.95, 0.92), M.MAT_PLAIN)
+	# Deck mit Persenning und Windschutzscheibe
+	g.box_xf(Transform3D(bs, base + bs * Vector3(0, 1.04, 0.6)), Vector3(1.8, 0.1, length * 0.55), Color(0.24, 0.3, 0.38), M.MAT_FABRIC)
+	g.box_xf(Transform3D(bs * Basis(Vector3.RIGHT, -0.5), base + bs * Vector3(0, 1.3, -0.4)), Vector3(1.6, 0.5, 0.05), Color(0.55, 0.7, 0.8), M.MAT_GLOSSY)
+	# Außenborder
+	g.box_xf(Transform3D(bs, base + bs * Vector3(0, 0.75, half + 0.05)), Vector3(0.45, 1.1, 0.5), Color(0.15, 0.15, 0.17), M.MAT_GLOSSY)
 
 
 static func _breakwater(g: BuildingGen, a_world: Vector3, b_world: Vector3, sea_local: float, y_world: float) -> void:

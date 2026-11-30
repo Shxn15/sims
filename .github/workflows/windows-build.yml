@@ -52,7 +52,7 @@ jobs:
 
       - name: Tests (Bewegung, Auto, Karte, Fastfood-Job, Haushalt, Menü/Speichern, Boote, Treffen)
         run: |
-          G="$HOME/godot-bin/godot --headless --path . --fixed-fps 60 --quit-after 40000"
+          G="$HOME/godot-bin/godot --headless --path . --fixed-fps 60 --quit-after 100000"
           $G res://tests/test_runner.tscn
           $G res://tests/test_runner.tscn -- --female
           $G res://tests/vehicle_test.tscn

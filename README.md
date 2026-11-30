@@ -19,6 +19,8 @@ fahren im Auto mit, kommen mit an Bord der Yacht und sitzen hinten auf dem Jetsk
 | ![Treffen](docs/screenshots/meeting.jpg) | ![Kontakte](docs/screenshots/phone_contacts.jpg) | ![Auto-App](docs/screenshots/phone_car.jpg) |
 | **Mitfahrer im Familienvan** | **Laterne umgefahren** | **Karte mit Strandviertel** |
 | ![Mitfahrer](docs/screenshots/car_passengers.jpg) | ![Umfahren](docs/screenshots/knock.jpg) | ![Karte](docs/screenshots/worldmap.jpg) |
+| **Badegäste auf den Liegen** | **Im Meer, Jetskis am Strand** | **Handy mit neuen Apps** |
+| ![Badegäste](docs/screenshots/beach_close.jpg) | ![Schwimmen](docs/screenshots/swim.jpg) | ![Apps](docs/screenshots/phone_apps.jpg) |
 
 ---
 
@@ -67,10 +69,12 @@ Spielstände aus Version 0.2 werden übernommen (Haushalt, Geld, Jobs); die Figu
 ## Neu in Version 0.3
 
 ### Strandviertel „Sonnenstrand“ (Miami/L.A.-Stil)
-- Die Stadt wächst nach **Süden**: über die **Südstraße** (Verlängerung) oder die Ringstraße geht es
-  hinunter zur **Flamingoallee** und zum **Ozean-Boulevard** direkt am Meer.
-- **Ozean-Boulevard** mit Mittelstreifen voller Palmen, pastellfarbenen **Art-déco-Hotels** mit
-  Neon-Schriftzügen (nachts leuchtend), Hochhäusern, Strandvillen, Cafés und Läden.
+- Die Stadt wächst nach **Süden**: Von der Ringstraße führen **Korallenweg**, **Strandallee**
+  (Verlängerung der Südstraße) und **Delfinweg** hinunter zur **Flamingoallee** und zum
+  **Ozean-Boulevard** direkt am Meer.
+- **Ozean-Boulevard** direkt am Strand mit Palmenreihen, pastellfarbenen **Art-déco-Hotels** mit
+  Neon-Schriftzügen (nachts leuchtend), Cafés und Läden; an der **Flamingoallee** stehen Hochhäuser,
+  in den Seitenstraßen Strandvillen.
 - **Palmenpromenade** – eine Fußgängerzone nach dem Vorbild der Lincoln Road in Miami Beach:
   Palmen-Inseln, pinke Bänke, orange Sonnenschirme, Zebra-Pflaster, weiße moderne Gebäude.
 - **Strandpromenade** mit Wellenpflaster, Laternen und Bänken; Holzstege führen über den Sand.
@@ -87,23 +91,24 @@ Spielstände aus Version 0.2 werden übernommen (Haushalt, Geld, Jobs); die Figu
 - Autos, die ins Meer fahren, gehen unter (aussteigen und an Land schwimmen).
 
 ### Boote: Yachten und Jetskis
-- **Yachthafen** im Westen mit Stegen, Kaimauer, Hafenmeister-Haus und Leuchtturm: **Yachten** liegen
+- **Yachthafen** im Westen mit Stegen, Kaimauer, Hafenmeisterei und Molen: **Yachten** liegen
   an den Stegen, **Jetskis** am Jetski-Steg – und weitere Jetskis **am Strand** geparkt.
 - Mit **F** einsteigen (Yacht: an Bord gehen und ans Steuer; Jetski: aufsitzen) und mit **W A S D** über
   das Meer fahren. Eigene Wasserphysik mit Auftrieb an mehreren Rumpfpunkten, Wellen, Gleitfahrt,
-  Schräglage in Kurven (Jetski), Bugwelle und Gischt, Motorsounds und Schiffshorn (**H**).
+  Schräglage in Kurven (Jetski), Schaum am Rumpf, Motor- und Gischt-Geräusche und Schiffshorn (**H**).
 - Auf offenem Meer **F**: ins Wasser springen; schwimmend mit **F** wieder auf den Jetski/die Yacht.
 
 ### Neue Autos
-- Vier Typen: **Kleinwagen**, **Sportwagen** (schnell, tief, Heckspoiler), **Pickup-Truck**
-  (hoch, Ladefläche) und **Familienvan** (vier Sitze, Schiebe-Optik). Jeder Typ hat eigene Fahrwerte
-  (Beschleunigung, Höchstgeschwindigkeit, Gewicht, Lenkung) und eigene Motorsounds.
+- Vier Typen: **Kleinwagen**, **Sportwagen** (flach, breit, Heckflügel – der schnellste),
+  **Pickup-Truck** (hoch, große Räder, Doppelkabine, Ladefläche) und **Familienvan** (hoch, vier
+  Türen, Dachreling, Platz für die ganze Familie). Jeder Typ hat eigene Fahrwerte (Beschleunigung,
+  Höchstgeschwindigkeit, Gewicht, Lenkung).
 - Die Autos stehen in der ganzen Stadt auf Parkplätzen, Einfahrten und im Parkhaus.
 
 ### Umfahren: Laternen, Bäume und Palmen
 - **Straßenlaternen**, **Bäume** und **Palmen** kann man mit dem Auto **umfahren**: sie kippen
   physikalisch um, das Auto wird nur etwas abgebremst (mit Geräusch). Nach einer Weile stehen sie
-  wieder (abseits des Blickfelds).
+  wieder, sobald du weit genug weg bist.
 
 ### Smartphone: Auto-App
 - **„Zu mir rufen“**: Dein Standardauto wird gebracht und **immer am Straßenrand** in deiner Nähe
@@ -118,7 +123,7 @@ Spielstände aus Version 0.2 werden übernommen (Haushalt, Geld, Jobs); die Figu
 - Kontakt anklicken → **„Zum Treffen einladen“**: Die Figur kommt zu dir und **begleitet dich**
   (läuft, rennt, schwimmt hinterher). Mehrere Figuren gleichzeitig möglich.
 - Begleiter **steigen mit ein**: im Auto auf den **Beifahrersitz** bzw. die Rückbank, auf der Yacht an
-  Bord (Sitzbank am Heck), auf dem Jetski **hinten aufsitzen** (hält sich am Fahrer fest).
+  Bord (Sitzplätze am Heck), auf dem Jetski **hinten aufsitzen** (halten sich am Fahrer fest).
   Steigst du aus, steigen sie auch aus.
 - **„Verabschieden“** bzw. **„Treffen beenden“** schickt sie wieder ihrer Wege.
 
@@ -187,14 +192,18 @@ scripts/core/                   game.gd (Haushalt, Spielstand, Einstellungen), m
                                 sim_data.gd (Figur: Name, Geld, Job), jobs.gd, mesh_factory.gd
 scripts/player/                 player.gd (Steuerung, Interaktion, Tragen), character_model.gd (Figur + Animation),
                                 appearance.gd (Aussehen: Körper, Frisuren, Kleidung, Farben)
-scripts/ai/sim_brain.gd         KI der nicht gesteuerten Figuren
+scripts/ai/sim_brain.gd         KI der nicht gesteuerten Figuren (Alltag, Treffen: folgen, mitfahren)
 scripts/restaurant/             Sonnen-Burger: Grundriss, Gebäude, Spiellogik, Gäste, Speisen
-scripts/city/                   Stadtplan, Straßen, Gebäude, Türen, Deko
-scripts/npc/                    Fußgänger, Gehweg-Routen (ped_graph.gd)
-scripts/vehicle/                Autos
+scripts/city/                   Stadtplan (city_layout.gd, city_plan.gd), Straßen, Gebäude, Türen, Deko,
+                                Strandviertel (coast_buildings.gd, beach_gen.gd), umfahrbare Laternen/Bäume
+                                (breakable_props.gd)
+scripts/npc/                    Fußgänger, Gehweg-Routen (ped_graph.gd), Badegäste (beach_life.gd)
+scripts/vehicle/                Fahrzeuge: vehicle.gd (Sitze, Insassen), Autos (4 Typen), Boote (Yacht, Jetski),
+                                vehicle_manager.gd (Parken, Detailstufen, Auto-App-Lieferung)
 scripts/ui/                     HUD, Hauptmenü, Charakter-Editor, Smartphone, Restaurant-HUD, Karte, Pausemenü
-scripts/world/                  game_world.gd (Spielszene, Figurenwechsel), Tag/Nacht, Navigation
-shaders/                        Himmel, Boden, Stadt, Figuren, Gras, Laub
+scripts/world/                  game_world.gd (Spielszene, Figurenwechsel), Tag/Nacht, Navigation, Meer
+                                (ocean.gd, ocean_waves.gd), Treffen (meeting.gd)
+shaders/                        Himmel, Boden (mit Sand), Stadt, Figuren, Gras, Laub, Wasser
 tests/                          automatische Tests + Screenshot-Tools (werden nicht exportiert)
 tools/setup_input.gd            schreibt die Tastenbelegung in project.godot
 ```
@@ -207,17 +216,25 @@ godot --headless --path . --fixed-fps 60 res://tests/vehicle_test.tscn       # A
 godot --headless --path . --fixed-fps 60 res://tests/map_test.tscn           # Karte/Navi (12)
 godot --headless --path . --fixed-fps 60 res://tests/restaurant_test.tscn    # Fastfood-Job komplett (31)
 godot --headless --path . --fixed-fps 60 res://tests/household_test.tscn     # Haushalt/KI (9)
-godot --headless --path . --fixed-fps 60 res://tests/ui_flow_test.tscn       # Menü, Editor, Handy, Speichern (32)
+godot --headless --path . --fixed-fps 60 res://tests/ui_flow_test.tscn       # Menü, Editor, Handy, Speichern (34)
+godot --headless --path . --fixed-fps 60 res://tests/boat_test.tscn          # Strand, Jetski, Yacht, Schwimmen (22)
+godot --headless --path . --fixed-fps 60 res://tests/meeting_test.tscn       # Kontakte, Treffen, Mitfahrer, Auto-App,
+                                                                              # Autotypen, Umfahren (38)
 ```
 
 Die Tests simulieren echte Tastendrücke – z. B. spielt `restaurant_test` eine komplette Schicht:
 Job im Handy annehmen, einstempeln, Bestellung aufnehmen, Burger/Getränk/Pommes/Eis zubereiten,
-servieren, Gäste essen und räumen ab, Geld kassieren, ausstempeln.
+servieren, Gäste essen und räumen ab, Geld kassieren, ausstempeln. `meeting_test` lädt über die
+Kontakte-App zwei Figuren ein, fährt mit ihnen Auto, Jetski und Yacht, ruft das Auto per Auto-App und
+fährt eine Laterne und eine Palme um.
+
+Screenshots (brauchen eine Grafikausgabe): `res://tests/coast_shots.tscn -- --out=ORDNER`
+(Version 0.3) und `res://tests/city_shots.tscn`.
 
 ### Windows-.exe bauen
 
 - **Automatisch:** GitHub Actions baut bei jedem Push (`.github/workflows/windows-build.yml`).
-  Ein Tag wie `v0.2` erzeugt zusätzlich ein GitHub-Release mit ZIP.
+  Ein Tag wie `v0.3` erzeugt zusätzlich ein GitHub-Release mit ZIP.
 - **Lokal:** In Godot *Editor → Export-Vorlagen verwalten* installieren, dann *Projekt → Exportieren →
   Windows Desktop*. Oder per Kommandozeile:
 
@@ -232,6 +249,17 @@ godot --headless --path . --export-release "Windows Desktop" build/windows/Proje
 - Das Restaurant: feste Geometrie im Stadt-Mesh (wenige Draw-Calls), bewegliche Teile und Gäste als
   eigene Knoten; Gäste laufen kinematisch über Wegpunkte.
 - KI-Figuren laufen über ein Routen-Netz aus den Gehwegen (Dijkstra) und öffnen Türen selbst.
+- **Meer:** ein Wasser-Mesh folgt der Kamera (dichtes Gitter nahe der Küste, grobes aus der Ferne);
+  Wellen werden im Shader und identisch in GDScript (`OceanWaves`) berechnet, damit Boote und
+  Schwimmer genau auf der sichtbaren Oberfläche liegen. Tiefe und Schaum über die Tiefentextur.
+- **Boote:** RigidBody mit Auftrieb an 8–12 Rumpfpunkten, Längs-/Querwiderstand (Kiel), Schub am Heck,
+  Gierraten-Regelung zum Lenken und Aufricht-Momenten; ohne Fahrer hält eine Feder das Boot an
+  seinem Liegeplatz.
+- **Umfahren:** Laternen/Bäume sind Teil statischer Körper und MultiMeshes. Ein Formtest vor dem
+  Aufprall erkennt den Treffer, schaltet die Kollisionsform ab und ersetzt das Objekt durch eine
+  fallende Kopie – das Auto kracht also nicht frontal gegen ein festes Hindernis.
+- **Detailstufen:** Gebäude- und Gelände-Chunks bekommen beim Laden automatisch LOD-Stufen, Badegäste
+  und Fußgänger ebenfalls; Innenräume, Details, Bäume und Deko haben Sichtweiten.
 - Physik: Jolt Physics, 60 Hz mit Physik-Interpolation. Renderer: Forward+ (Windows: Direct3D 12).
 
 ## Lizenzen

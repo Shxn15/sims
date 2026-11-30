@@ -98,7 +98,7 @@ func _run() -> void:
 	var p := world.player
 	if _want("beach"):
 		_hide_hud(true)
-		_free_cam(Vector3(-24, 7.5, 404), Vector3(40, 0.5, 452), 62.0)
+		_free_cam(Vector3(-36, 12.0, 416), Vector3(30, 0.5, 462), 60.0)
 		await _phys(40)
 		await _shot("beach")
 		_free_cam(Vector3(95, 2.2, 444), Vector3(110, 0.6, 428), 58.0)
@@ -116,7 +116,7 @@ func _run() -> void:
 		await _shot("boulevard_night")
 		world.cycle.time_of_day = 11.0
 		world.cycle.skip_hours(0.0)
-		await _phys(10)
+		await _phys(150)     # Belichtung/Licht nach dem Nachtbild wieder angleichen
 		_hide_hud(false)
 	if _want("promenade"):
 		_hide_hud(true)
@@ -127,7 +127,7 @@ func _run() -> void:
 		_hide_hud(false)
 	if _want("harbor"):
 		_hide_hud(true)
-		_free_cam(Vector3(-150, 16, 418), Vector3(-232, 0, 486), 60.0)
+		_free_cam(Vector3(-188, 8.5, 450), Vector3(-238, 0.5, 482), 60.0)
 		for b in world.vehicles.boats:
 			b.model.set_detailed(true)
 		world.vehicles._lod_timer = 999.0
@@ -221,8 +221,11 @@ func _run() -> void:
 		await _shot("jetski_drive")
 		Input.action_release("move_left")
 		Input.action_release("move_forward")
-		await _phys(20)
-		_free_cam(j.global_transform * Vector3(2.8, 1.6, -2.6), j.global_transform * Vector3(0, 0.9, 0.4), 52.0)
+		for i in range(60 * 6):
+			await get_tree().physics_frame
+			if j.speed_kmh() < 6.0:
+				break
+		_free_cam(j.global_transform * Vector3(3.4, 1.7, -3.2), j.global_transform * Vector3(0, 0.9, 0.3), 50.0)
 		await _phys(2)
 		await _shot("jetski_duo")
 		_player_cam()
@@ -292,7 +295,7 @@ func _run() -> void:
 				break
 		await _phys(14)
 		Input.action_release("move_forward")
-		_free_cam(o + Vector3(6.0, 2.5, -7.0), o + Vector3(1.0, 1.4, 0.0), 58.0)
+		_free_cam(o + Vector3(-7.0, 3.0, -9.5), o + Vector3(3.0, 0.8, 0.5), 58.0)
 		await _phys(2)
 		await _shot("knock")
 		_player_cam()
