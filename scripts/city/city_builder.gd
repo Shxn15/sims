@@ -12,6 +12,7 @@ var spawn_yaw := 0.0
 var doors: Array[Door] = []
 var player: Node3D
 var restaurant: FastFoodRestaurant
+var breakables: BreakableProps
 
 var _bodies: Array[RID] = []
 var _shapes: Array[RID] = []
@@ -202,23 +203,33 @@ func _prop_parts(kind: String) -> Array:
 
 
 func _instantiate_props() -> void:
+	breakables = BreakableProps.new()
+	breakables.name = "Umfahrbar"
+	add_child(breakables)
 	var trunk_shape := PhysicsServer3D.cylinder_shape_create()
 	PhysicsServer3D.shape_set_data(trunk_shape, {"radius": 0.28, "height": 3.0})
 	_shapes.append(trunk_shape)
 	var prop_body := _new_body(Game.LAYER_PROPS)
+	var shape_count := 0
 	for kind in geo.props:
+		var k := String(kind)
+		var knock_kind := "tree" if k.begins_with("tree_") else ("palm" if k.begins_with("palm_") else "")
 		var by_chunk := {}
 		for xf: Transform3D in geo.props[kind]:
 			var key := geo.chunk_key(xf.origin)
 			if not by_chunk.has(key):
 				by_chunk[key] = []
-			by_chunk[key].append(xf)
-			if String(kind).begins_with("tree_") or String(kind).begins_with("palm_"):
+			var shape_idx := -1
+			if knock_kind != "":
 				PhysicsServer3D.body_add_shape(prop_body, trunk_shape, Transform3D(Basis(), xf.origin + Vector3(0, 1.5, 0)))
+				shape_idx = shape_count
+				shape_count += 1
+			by_chunk[key].append([xf, shape_idx])
 		var parts := _prop_parts(kind)
 		for key in by_chunk:
 			var list: Array = by_chunk[key]
 			var part_i := 0
+			var mms: Array = []
 			for part in parts:
 				part_i += 1
 				var mm := MultiMesh.new()
@@ -226,7 +237,7 @@ func _instantiate_props() -> void:
 				mm.mesh = part[0]
 				mm.instance_count = list.size()
 				for i in range(list.size()):
-					mm.set_instance_transform(i, list[i])
+					mm.set_instance_transform(i, list[i][0])
 				var mmi := MultiMeshInstance3D.new()
 				mmi.name = "%s_%d_%d_%d" % [kind, part_i, key.x, key.y]
 				mmi.multimesh = mm
@@ -239,6 +250,14 @@ func _instantiate_props() -> void:
 					mmi.visibility_range_begin = -part[3]
 					mmi.visibility_range_begin_margin = 8.0
 				add_child(mmi)
+				mms.append([mm, part])
+			if knock_kind != "":
+				for i in range(list.size()):
+					var pe: Array = []
+					for m in mms:
+						var part: Array = m[1]
+						pe.append([m[0], i, part[0], part[1], part[2], part[3] < 0.0])
+					breakables.register(prop_body, list[i][1], knock_kind, list[i][0], pe)
 
 
 # ============================================================================================
@@ -253,29 +272,16 @@ func _instantiate_lamps() -> void:
 	_lamp_glass_mat.emission = StreetLamp.LIGHT_COLOR
 	_lamp_glass_mat.emission_energy_multiplier = 0.0
 	var by_chunk := {}
-	for xf in geo.lamps:
+	for li in range(geo.lamps.size()):
+		var xf := geo.lamps[li]
 		var key := geo.chunk_key(xf.origin)
 		if not by_chunk.has(key):
 			by_chunk[key] = []
-		by_chunk[key].append(xf)
+		by_chunk[key].append(li)
 	var pole_shape := PhysicsServer3D.cylinder_shape_create()
 	PhysicsServer3D.shape_set_data(pole_shape, {"radius": 0.13, "height": 4.0})
 	_shapes.append(pole_shape)
 	var body := _new_body(Game.LAYER_PROPS)
-	for key in by_chunk:
-		var list: Array = by_chunk[key]
-		for part in [[CityProps.lamp_pole_mesh(), CityProps.lamp_metal_material(), true], [CityProps.lamp_glass_mesh(), _lamp_glass_mat, false]]:
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.mesh = part[0]
-			mm.instance_count = list.size()
-			for i in range(list.size()):
-				mm.set_instance_transform(i, list[i])
-			var mmi := MultiMeshInstance3D.new()
-			mmi.multimesh = mm
-			mmi.material_override = part[1]
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if part[2] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(mmi)
 	for xf in geo.lamps:
 		PhysicsServer3D.body_add_shape(body, pole_shape, Transform3D(Basis(), xf.origin + Vector3(0, 2.0, 0)))
 		var l := OmniLight3D.new()
@@ -292,6 +298,28 @@ func _instantiate_lamps() -> void:
 		l.visible = false
 		add_child(l)
 		_lamp_lights.append(l)
+	for key in by_chunk:
+		var list: Array = by_chunk[key]
+		var mms: Array = []
+		for part in [[CityProps.lamp_pole_mesh(), CityProps.lamp_metal_material(), true], [CityProps.lamp_glass_mesh(), _lamp_glass_mat, false]]:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = part[0]
+			mm.instance_count = list.size()
+			for i in range(list.size()):
+				mm.set_instance_transform(i, geo.lamps[list[i]])
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			mmi.material_override = part[1]
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if part[2] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mmi)
+			mms.append([mm, part])
+		for i in range(list.size()):
+			var li: int = list[i]
+			var pe: Array = []
+			for m in mms:
+				pe.append([m[0], i, m[1][0], m[1][1], m[1][2], false])
+			breakables.register(body, li, "lamp", geo.lamps[li], pe, _lamp_lights[li])
 
 
 ## Vom Tag/Nacht-Zyklus aufgerufen (0 = aus, 1 = an).
@@ -299,7 +327,7 @@ func set_lit(level: float) -> void:
 	_lamp_level = level
 	for l in _lamp_lights:
 		l.light_energy = 2.4 * level
-		l.visible = level > 0.01
+		l.visible = level > 0.01 and not l.has_meta("broken")
 	_lamp_glass_mat.emission_energy_multiplier = 6.0 * level
 	RenderingServer.global_shader_parameter_set("city_night", level)
 	for nl in _neon_labels:

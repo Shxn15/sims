@@ -205,6 +205,39 @@ func _run() -> void:
 		_free_cam(Vector3(-20, 2.5, 396), Vector3(-25, 4.0, 404), 60.0)
 		await _frames(20)
 		await _shot("palm_close")
+	if _want("cars"):
+		var base := Vector3(-262.0, world.city.plan.harbor["y"], 420.0)
+		var kinds := ["compact", "sports", "pickup", "family"]
+		var paints := [Color(0.18, 0.78, 0.86), Color(0.95, 0.15, 0.12), Color(0.2, 0.3, 0.5), Color(0.98, 0.75, 0.3)]
+		var shown: Array = []
+		for i in range(4):
+			var c: Car = world.vehicles.spawn_car(kinds[i], paints[i], base + Vector3(i * 4.2, 0.1, 0), PI * 0.82)
+			shown.append(c)
+		await _frames(5)
+		for c in shown:
+			(c as Car).model.set_detailed(true)
+			(c as Car).set_door_open(1, 1.0)
+		world.vehicles._lod_timer = 999.0
+		_free_cam(base + Vector3(7.0, 2.6, 9.5), base + Vector3(6.0, 0.7, 0.0), 55.0)
+		await _frames(12)
+		await _shot("cars")
+	if _want("boats"):
+		var y: Boat = null
+		var j: Boat = null
+		for b in world.vehicles.boats:
+			if b.kind == "yacht" and y == null:
+				y = b
+			if b.kind == "jetski" and j == null and b.global_position.x < -140.0:
+				j = b
+		y.model.set_detailed(true)
+		j.model.set_detailed(true)
+		world.vehicles._lod_timer = 999.0
+		_free_cam(y.global_position + Vector3(14.0, 7.0, 12.0), y.global_position + Vector3(0, 1.0, 0), 55.0)
+		await _frames(12)
+		await _shot("yacht")
+		_free_cam(j.global_position + Vector3(4.0, 2.5, 4.5), j.global_position + Vector3(0, 0.4, 0), 55.0)
+		await _frames(8)
+		await _shot("jetski")
 	if _want("night"):
 		world.cycle.time_of_day = 22.0
 		world.cycle.skip_hours(0.0)

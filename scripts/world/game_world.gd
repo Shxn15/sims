@@ -17,7 +17,10 @@ var city: CityBuilder
 var ocean: Ocean
 var cycle: DayNightCycle
 var sims: Array[Player] = []
+var neighbors: Array[Player] = []   ## Familie Sommer (Kontakte-App, nicht steuerbar)
 var player: Player                  ## die gerade gesteuerte Figur
+var meeting: Meeting
+var beach: BeachLife
 var camera_rig: CameraRig
 var vehicles: VehicleManager
 var npcs: NpcManager
@@ -54,14 +57,19 @@ func _ready() -> void:
 	city.register_lamps(cycle)
 
 	_spawn_sims()
+	_spawn_neighbors()
 	player = sims[clampi(Game.active_sim, 0, sims.size() - 1)]
 	city.player = player
+	if city.breakables:
+		city.breakables.player = player
 
 	camera_rig = CameraRig.new()
 	camera_rig.name = "CameraRig"
 	add_child(camera_rig)
 	for s in sims:
 		s.camera_rig = camera_rig
+	for nb in neighbors:
+		nb.camera_rig = camera_rig
 	camera_rig.set_target(player)
 	cycle.character_fill = camera_rig.fill_light
 
@@ -77,7 +85,18 @@ func _ready() -> void:
 	npcs.player = player
 	npcs.camera_rig = camera_rig
 	add_child(npcs)
-	npcs.setup(city.plan.net, 42)
+	npcs.setup(city.plan.net, 64, city.plan.extra_ped_paths)
+
+	meeting = Meeting.new()
+	meeting.name = "Treffen"
+	meeting.world = self
+	add_child(meeting)
+
+	beach = BeachLife.new()
+	beach.name = "Badegaeste"
+	beach.camera_rig = camera_rig
+	add_child(beach)
+	beach.setup(city.plan)
 
 	restaurant = city.restaurant
 	if restaurant:
@@ -87,6 +106,8 @@ func _ready() -> void:
 	add_child(hud)
 	hud.world = self
 	hud.setup(player, cycle)
+	vehicles.home_car_delivered.connect(func(text: String) -> void: hud.toast(text, Color(0.7, 0.95, 1.0)))
+	meeting.changed.connect(func() -> void: hud._household_timer = 0.0)
 	if restaurant:
 		restaurant_hud = RestaurantHud.new()
 		hud.root.add_child(restaurant_hud)
@@ -176,6 +197,50 @@ func _spawn_sims() -> void:
 		sims.append(p)
 
 
+## Nachbarsfamilie (Familie Sommer) vor ihrem Haus im Strandviertel erzeugen.
+func _spawn_neighbors() -> void:
+	if Game.neighbors.is_empty():
+		Game.neighbors = Game.default_neighbors()
+	var base := city.plan.neighbor_spawn
+	var yaw := city.plan.neighbor_spawn_yaw
+	if base == Vector3.ZERO:
+		return
+	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
+	var n := Game.neighbors.size()
+	for i in range(n):
+		var d: SimData = Game.neighbors[i]
+		var p := Player.new()
+		p.name = "Nachbar_%d" % d.id
+		p.data = d
+		p.appearance = d.appearance
+		p.controlled = false
+		var offset := right * (float(i) - float(n - 1) * 0.5) * 1.15
+		p.spawn_position = base + offset
+		p.spawn_yaw = yaw
+		p.position = d.pos if d.has_pos else base + offset
+		p.facing_yaw = d.yaw if d.has_pos else yaw
+		var brain := SimBrain.new()
+		brain.name = "KI"
+		brain.player = p
+		brain.world = self
+		brain.neighbor = true
+		p.brain = brain
+		add_child(p)
+		p.add_child(brain)
+		p.camera_rig = camera_rig if camera_rig else null
+		neighbors.append(p)
+
+
+## Alle Personen, die in der Kontakte-App stehen (ohne die gesteuerte Figur).
+func contacts() -> Array[Player]:
+	var out: Array[Player] = []
+	for s in sims:
+		if s != player:
+			out.append(s)
+	out.append_array(neighbors)
+	return out
+
+
 func _on_map_ready(tex: Texture2D) -> void:
 	hud.minimap.map_texture = tex
 	world_map.map_texture = tex
@@ -239,6 +304,8 @@ func switch_to(index: int) -> void:
 	player = sims[index]
 	player.set_controlled(true)
 	_retarget(player)
+	if meeting:
+		meeting.set_leader(player)
 	hud.toast("Du spielst jetzt: %s" % player.display_name(), Color(1.0, 0.92, 0.6))
 
 
@@ -248,13 +315,15 @@ func _retarget(p: Player) -> void:
 	npcs.player = p
 	nav.player = p
 	city.player = p
+	if city.breakables:
+		city.breakables.player = p
 	world_map.player = p
 	hud.set_player(p)
 
 
 ## Positionen, Uhrzeit und Tag in die Spielstand-Daten übernehmen.
 func sync_to_data() -> void:
-	for s in sims:
+	for s in sims + neighbors:
 		if s.data == null:
 			continue
 		var pos := s.global_position
@@ -275,8 +344,17 @@ func activity_of(p: Player) -> String:
 		if restaurant and restaurant.is_working(p):
 			return "Arbeitet beim Sonnen-Burger"
 		if p.is_driving():
-			return "Fährt Auto"
+			return "Fährt %s" % p.vehicle.vehicle_title()
+		if p.is_swimming():
+			return "Schwimmt"
 		return "Wird von dir gesteuert"
 	if p.brain:
 		return p.brain.activity
 	return ""
+
+
+## Entfernung zur gesteuerten Figur als Text ("25 m", "1,2 km").
+func distance_text(p: Player) -> String:
+	if player == null:
+		return ""
+	return Navigation.format_distance(player.global_position.distance_to(p.global_position))

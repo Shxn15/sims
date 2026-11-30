@@ -197,9 +197,9 @@ func _build_help() -> void:
 		["Shift", "Sprinten (kostet Ausdauer)"],
 		["Leertaste", "Springen / Klettern / Handbremse"],
 		["C", "Ducken an/aus"],
-		["F", "Ins Auto einsteigen / aussteigen"],
+		["F", "Ein-/Aussteigen: Auto, Yacht, Jetski"],
 		["E", "Tür / Interaktion (Kasse, Küche ...)"],
-		["Pfeil hoch", "Smartphone (Job-App)"],
+		["Pfeil hoch", "Smartphone (Jobs, Kontakte, Auto)"],
 		["Tab", "Figur wechseln"],
 		["F5", "Spiel speichern"],
 		["H · L", "Hupe · Autolicht"],
@@ -301,6 +301,7 @@ func _process(delta: float) -> void:
 			speedometer.speed_kmh = player.vehicle.speed_kmh()
 			speedometer.rpm = player.vehicle.rpm
 			speedometer.gear = player.vehicle.gear_name()
+			speedometer.max_kmh = player.vehicle.max_kmh()
 	if cycle:
 		clock_label.text = cycle.get_time_string()
 		day_label.text = "Tag %d · %s" % [cycle.day, cycle.get_daytime_name()]
@@ -403,13 +404,25 @@ func _refresh_household() -> void:
 	if world == null:
 		return
 	var sims: Array = world.sims
-	household_box.visible = sims.size() > 1
+	var meet: Meeting = world.meeting
+	var meeting_text := ("Treffen mit: %s" % meet.names()) if meet and not meet.members.is_empty() else ""
+	household_box.visible = sims.size() > 1 or meeting_text != ""
 	if not household_box.visible:
+		return
+	if sims.size() <= 1:
+		while household_box.get_child_count() > 1:
+			var c := household_box.get_child(household_box.get_child_count() - 1)
+			household_box.remove_child(c)
+			c.queue_free()
+		if household_box.get_child_count() == 0:
+			household_box.add_child(UiStyle.label("", 15, Game.font_semibold, UiStyle.TEXT_DIM))
+		(household_box.get_child(0) as Label).text = meeting_text
+		(household_box.get_child(0) as Label).add_theme_color_override("font_color", Color(0.7, 0.9, 1.0))
 		return
 	while household_box.get_child_count() < sims.size() + 1:
 		var l := UiStyle.label("", 15, Game.font_semibold, UiStyle.TEXT_DIM)
 		household_box.add_child(l)
-	(household_box.get_child(0) as Label).text = "Haushalt  (Tab = wechseln)"
+	(household_box.get_child(0) as Label).text = "Haushalt  (Tab = wechseln)" + ("\n" + meeting_text if meeting_text != "" else "")
 	(household_box.get_child(0) as Label).add_theme_color_override("font_color", Color(1.0, 0.86, 0.45))
 	for i in range(sims.size()):
 		var s: Player = sims[i]

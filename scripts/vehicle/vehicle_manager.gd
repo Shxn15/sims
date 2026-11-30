@@ -16,7 +16,12 @@ const TYPE_WEIGHTS := [["compact", 0.46], ["family", 0.24], ["pickup", 0.16], ["
 
 var cars: Array[Car] = []
 var boats: Array[Boat] = []
+var plan: CityPlan
 var player: Player
+## Auto-App: Lieferung des Standardautos
+var delivery_left := -1.0                ## > 0: Auto ist unterwegs
+var delivery_spot: Dictionary = {}
+signal home_car_delivered(text: String)
 var camera_rig: CameraRig
 var home_car: Car
 var _home_label: Label3D
@@ -31,7 +36,8 @@ func all_vehicles() -> Array:
 	return out
 
 
-func spawn_from_plan(plan: CityPlan) -> void:
+func spawn_from_plan(p: CityPlan) -> void:
+	plan = p
 	_rng.seed = 777
 	for spot in plan.parking_spots:
 		var home: bool = spot.get("home", false)
@@ -126,13 +132,117 @@ func set_home_car(car: Car) -> void:
 	Game.home_car_paint = car.paint
 
 
+# ============================================================================================
+# Auto-App: Standardauto rufen (wird immer am Straßenrand geparkt)
+# ============================================================================================
+
+## Freier Parkplatz am Straßenrand in der Nähe von 'near' ({"pos", "yaw", "street", "dist"} oder {}).
+func find_curb_spot(near: Vector3, ignore: Vehicle = null) -> Dictionary:
+	if plan == null:
+		return {}
+	var net := plan.net
+	var best := {}
+	var best_score := INF
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsShapeQueryParameters3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(2.3, 1.4, 5.2)
+	q.shape = box
+	q.collision_mask = Game.LAYER_WORLD | Game.LAYER_PROPS | Game.LAYER_VEHICLE
+	for e in net.edges:
+		var s := e.trim_a + 9.0
+		while s < e.length - e.trim_b - 9.0:
+			var c := net.point_at(e, s)
+			var d := Vector2(c.x - near.x, c.z - near.z).length()
+			if d > 160.0:
+				s += 6.0
+				continue
+			var t := net.tangent_at(e, s)
+			var r := RoadNetwork.right_of(t)
+			for side: float in [1.0, -1.0]:
+				var pos := c + r * side * (e.half_width - 1.15)
+				var dp := Vector2(pos.x - near.x, pos.z - near.z).length()
+				# lieber nicht direkt vor der Nase, aber nah
+				var score := absf(dp - 14.0) + (30.0 if dp < 6.0 else 0.0)
+				if score >= best_score:
+					continue
+				var fwd := t * side
+				var yaw := atan2(-fwd.x, -fwd.z)
+				if not _spot_free(pos, yaw, ignore, space, q):
+					continue
+				best_score = score
+				best = {"pos": pos, "yaw": yaw, "street": e.name, "dist": dp}
+			s += 6.0
+	return best
+
+
+func _spot_free(pos: Vector3, yaw: float, ignore: Vehicle, space: PhysicsDirectSpaceState3D, q: PhysicsShapeQueryParameters3D) -> bool:
+	for v in all_vehicles():
+		if v != ignore and (v as Vehicle).global_position.distance_to(pos) < 6.5:
+			return false
+	if player and player.global_position.distance_to(pos) < 3.0:
+		return false
+	q.transform = Transform3D(Basis(Vector3.UP, yaw), pos + Vector3(0, 1.15, 0))
+	q.exclude = [ignore.get_rid()] if ignore else []
+	return space.intersect_shape(q, 1).is_empty()
+
+
+## Auto rufen. Gibt eine Meldung zurück (für das Handy).
+func request_home_car() -> String:
+	if player == null:
+		return ""
+	if home_car and player.vehicle == home_car:
+		return "Du sitzt schon in deinem Auto."
+	if delivery_left > 0.0:
+		return "Dein Auto ist schon unterwegs …"
+	var spot := find_curb_spot(player.global_position, home_car)
+	if spot.is_empty():
+		return "Hier in der Nähe ist kein freier Platz am Straßenrand."
+	delivery_spot = spot
+	delivery_left = clampf(2.0 + home_car.global_position.distance_to(spot["pos"]) / 400.0, 2.0, 5.0) if home_car else 2.5
+	return "Dein %s ist unterwegs und parkt gleich in der %s." % [home_car.vehicle_title() if home_car else "Auto", spot["street"]]
+
+
+func _deliver() -> void:
+	delivery_left = -1.0
+	var spot := delivery_spot
+	if spot.is_empty():
+		return
+	# Spot nochmal prüfen (könnte inzwischen belegt sein)
+	if player and home_car and player.vehicle == home_car:
+		return
+	var check := find_curb_spot(spot["pos"], home_car)
+	if not check.is_empty() and (check["pos"] as Vector3).distance_to(spot["pos"]) > 1.0:
+		spot = find_curb_spot(player.global_position if player else spot["pos"], home_car)
+		if spot.is_empty():
+			spot = delivery_spot
+	if home_car == null or not is_instance_valid(home_car):
+		home_car = spawn_car(Game.home_car_kind, Game.home_car_paint, spot["pos"], spot["yaw"])
+		home_car.is_home_car = true
+	# Insassen (sollte es nicht geben) aussteigen lassen
+	for o in home_car.occupants:
+		if o is Player:
+			(o as Player)._leave_vehicle_now()
+	home_car.set_engine(false)
+	home_car.headlights = false
+	home_car.set_active(true)
+	home_car.place((spot["pos"] as Vector3) + Vector3(0, 0.12, 0), spot["yaw"])
+	var d := player.global_position.distance_to(spot["pos"]) if player else 0.0
+	home_car_delivered.emit("Dein Auto parkt am Straßenrand: %s, %s entfernt." % [spot["street"], Navigation.format_distance(d)])
+	Game.play_sfx("car_door_close", spot["pos"], -6.0)
+
+
 func _driven() -> Vehicle:
 	return player.vehicle if player and player.state == Player.State.VEHICLE and player.vehicle and player.vehicle.driver == player else null
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if player == null:
 		return
+	if delivery_left > 0.0:
+		delivery_left -= delta
+		if delivery_left <= 0.0:
+			_deliver()
 	var driven := _driven()
 	if _home_label and driven == home_car:
 		_home_label.queue_free()

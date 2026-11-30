@@ -21,6 +21,7 @@ var brake_in := 0.0
 var steer_in := 0.0                      ## +1 = links
 var handbrake_in := false
 var horn_in := false
+var full_stop := false                   ## beim Aussteigen: in jeder Fahrtrichtung voll bremsen
 
 # Zustand für HUD/Kamera
 var forward_speed := 0.0                 ## m/s, negativ = rückwärts

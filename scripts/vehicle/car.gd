@@ -271,6 +271,20 @@ func stand_point_right() -> Vector3:
 
 func _physics_process(delta: float) -> void:
 	_impact_cooldown = maxf(_impact_cooldown - delta, 0.0)
+	# Laternen, Bäume und Palmen umfahren (vor der Kollision erkennen, dann nur abbremsen)
+	if active and BreakableProps.current and linear_velocity.length() > BreakableProps.SPEED_LAMP:
+		var cb: Array = CarModel.SPECS[kind]["col"][0]
+		var factor := BreakableProps.current.check_vehicle(self, (cb[1] as Vector3) * 0.5, cb[0], linear_velocity, delta)
+		if factor < 1.0:
+			linear_velocity *= factor
+			angular_velocity *= 0.8
+			if driver != null:
+				impact.emit(2900.0)
+	# Ins Meer gefahren: Motor aus, Auto sinkt
+	if active and not sunk and global_position.z > CityLayout.QUAY_Z - 4.0 and global_position.y < CityLayout.SEA_LEVEL - 0.7:
+		sunk = true
+		set_engine(false)
+		Game.play_sfx("splash", global_position, 2.0, 0.8)
 	if driver == null and active:
 		throttle_in = 0.0
 		brake_in = 0.0
@@ -334,6 +348,9 @@ func _update_gearbox(delta: float) -> void:
 		else:
 			_thr = throttle_in
 			_brk = brake_in
+		if full_stop:
+			_thr = 0.0
+			_brk = 1.0
 	else:
 		_thr = 0.0
 		_brk = 1.0 if active else 0.0
@@ -481,6 +498,13 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		state.apply_force(force, offset)
 		if not (rear and handbrake_in and absf(v_long) > 1.0):
 			_spin[i] += v_long / wheel_r * dt
+	# Im Wasser: starker Widerstand, langsames Absinken
+	if xf.origin.z > CityLayout.QUAY_Z - 4.0:
+		var wdepth := OceanWaves.height(xf.origin.x, xf.origin.z) - (xf.origin.y + 0.5)
+		if wdepth > 0.0:
+			var f := clampf(wdepth, 0.0, 1.5)
+			state.apply_central_force(-vel * mass * 1.6 * f + Vector3.UP * mass * 9.81 * 0.55 * minf(f, 1.0))
+			state.apply_torque(-state.angular_velocity * mass * 1.2)
 	# Luftwiderstand + Abtrieb
 	var spd := vel.length()
 	state.apply_central_force(-vel * spd * 0.42 - up * spd * spd * 0.35)

@@ -118,7 +118,8 @@ void fragment() {
 	float foam_noise = vnoise(p * 1.3 + vec2(ocean_time * 0.3, 0.0)) * 0.6 + vnoise(p * 3.7 - vec2(0.0, ocean_time * 0.4)) * 0.4;
 	float edge = 1.0 - smoothstep(0.05, 0.55 + foam_noise * 0.5, min(thick, view_depth));
 	float crest = smoothstep(0.86, 1.0, (h / 0.5) * amp_v + foam_noise * 0.18) * amp_v;
-	float surf_zone = smoothstep(shore_z - 4.0, shore_z, p.y) * (1.0 - smoothstep(shore_z + 6.0, shore_z + 14.0, p.y));
+	float surf_zone = smoothstep(shore_z - 4.0, shore_z, p.y) * (1.0 - smoothstep(shore_z + 6.0, shore_z + 14.0, p.y))
+			* smoothstep(harbor_x1 + 4.0, harbor_x1 + 14.0, p.x);
 	float bands = smoothstep(0.88, 0.97, sin((p.y - shore_z) * 0.7 + ocean_time * 1.6 + foam_noise * 1.5) * 0.5 + 0.5) * surf_zone;
 	float foam = clamp(max(edge, max(crest * 0.55, bands * 0.7)), 0.0, 1.0);
 	foam *= step(0.4, foam_noise + foam * 0.5);

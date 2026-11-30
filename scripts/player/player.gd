@@ -212,9 +212,9 @@ func _act_strength(action: String) -> float:
 func _physics_process(delta: float) -> void:
 	_regrab_timer = maxf(_regrab_timer - delta, 0.0)
 	_land_slow = maxf(_land_slow - delta, 0.0)
-	if not controlled and brain and state != State.VEHICLE and state != State.DEAD:
+	if not controlled and brain and state != State.DEAD:
 		brain.physics_step(delta)
-		if not _ai_physics() and state != State.SWIM:
+		if state != State.VEHICLE and not _ai_physics() and state != State.SWIM and state == State.NORMAL:
 			# KI-Figur: bewegt sich kinematisch entlang ihrer Wege (siehe SimBrain)
 			_update_stamina(delta)
 			_update_model(delta)
@@ -253,6 +253,12 @@ func _physics_process(delta: float) -> void:
 	_update_hint(delta)
 	if global_position.y < -40.0 and state != State.DEAD and state != State.VEHICLE:
 		respawn()
+
+
+## Kollision der Kapsel passend zum Zustand (gesteuert oder KI mit Physik: an, sonst aus).
+func refresh_collider() -> void:
+	if _collider:
+		_collider.disabled = ((not controlled) and not _ai_physics()) or state == State.VEHICLE
 
 
 ## KI-Figur bewegt sich gerade mit echter Physik (z. B. folgt beim Treffen), statt kinematisch.
@@ -1160,8 +1166,10 @@ func set_on_shift(on: bool) -> void:
 
 
 ## In ein Fahrzeug einsteigen (Sitz 0 = Fahrer, sonst Mitfahrer).
-func enter_vehicle(v: Vehicle, seat := 0) -> void:
-	if v == null or not v.is_seat_free(seat):
+func enter_vehicle(v: Vehicle, seat := 0, reserved := false) -> void:
+	if v == null:
+		return
+	if not v.is_seat_free(seat) and not (reserved and v.occupants[seat] == self):
 		return
 	if state == State.SWIM:
 		state = State.NORMAL
@@ -1190,6 +1198,11 @@ func enter_vehicle(v: Vehicle, seat := 0) -> void:
 
 func is_driver() -> bool:
 	return vehicle != null and vseat == 0
+
+
+## Will gerade aussteigen (oder steigt schon aus).
+func wants_exit() -> bool:
+	return in_vehicle() and (_v_exit_point != Vector3.ZERO or _v_exit_swim or vphase >= VPhase.EXIT_OPEN)
 
 
 ## Sitzt (oder steigt gerade) in einem Fahrzeug.
@@ -1260,9 +1273,10 @@ func _physics_vehicle(delta: float) -> void:
 				_drive_inputs(v)
 			if _v_exit_point != Vector3.ZERO or _v_exit_swim:
 				if vseat == 0:
-					# langsam werden, dann aussteigen
+					# langsam werden (vorwärts wie rückwärts), dann aussteigen
 					v.throttle_in = 0.0
-					v.brake_in = 1.0 if v.forward_speed > 0.3 else 0.0
+					v.brake_in = 0.0
+					v.full_stop = true
 					v.handbrake_in = absf(v.forward_speed) < 3.0
 					v.horn_in = false
 				if absf(v.forward_speed) < (1.2 if not v.is_boat() else 2.2) or (v is Car and (v as Car).sunk):
@@ -1442,6 +1456,7 @@ func _finish_exit() -> void:
 		v.brake_in = 0.0
 		v.steer_in = 0.0
 		v.horn_in = false
+		v.full_stop = false
 	v.vacate(self)
 	if camera_rig and controlled:
 		camera_rig.snap_behind(facing_yaw)
@@ -1457,6 +1472,7 @@ func _leave_vehicle_now() -> void:
 			vehicle.set_door_open(d, 0.0)
 		if vseat == 0:
 			vehicle.set_engine(false)
+			vehicle.full_stop = false
 		vehicle.vacate(self)
 		vehicle_exited.emit(vehicle)
 	if model.get_parent() != self:

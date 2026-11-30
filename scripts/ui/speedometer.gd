@@ -35,7 +35,10 @@ func _draw() -> void:
 	draw_arc(c, r - 10.0, a0, lerpf(a0, a1, rpm_t), 48, rpm_col, 8.0, true)
 	# Skala
 	var font := Game.font_bold
-	for k in range(0, int(max_kmh) + 1, 20):
+	var step := 20 if max_kmh <= 200.0 else 40
+	if max_kmh <= 100.0:
+		step = 10
+	for k in range(0, int(max_kmh) + 1, step):
 		var t := k / max_kmh
 		var a := lerpf(a0, a1, t)
 		var dir := Vector2(cos(a), sin(a))
@@ -43,7 +46,7 @@ func _draw() -> void:
 		var txt := str(k)
 		var ts := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15)
 		draw_string(font, c + dir * (r - 42.0) - Vector2(ts.x * 0.5, -5.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(1, 1, 1, 0.75))
-	for k in range(10, int(max_kmh), 20):
+	for k in range(step / 2, int(max_kmh), step):
 		var a := lerpf(a0, a1, k / max_kmh)
 		var dir := Vector2(cos(a), sin(a))
 		draw_line(c + dir * (r - 23.0), c + dir * (r - 18.0), Color(1, 1, 1, 0.4), 2.0, true)

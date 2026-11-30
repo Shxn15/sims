@@ -646,7 +646,7 @@ func _plan_beach() -> void:
 					_add_item("umbrella", x, row_z - 1.4, 0.0, ucol)
 					for side: float in [-0.85, 0.85]:
 						var it := _add_item("lounger", x + side, row_z, PI, Color(0.98, 0.98, 0.96))
-						if brng.randf() < 0.55:
+						if brng.randf() < 0.3:
 							var pose := "lounger_lie" if brng.randf() < 0.6 else "lounger_sit"
 							beach_guests.append({"pose": pose, "pos": it["pos"], "yaw": PI, "seed": brng.randi()})
 				x += 4.6
@@ -691,8 +691,8 @@ func _plan_beach() -> void:
 			"x0": maxf(x - length * 0.5, -132.0), "x1": minf(x + length * 0.5, 282.0)})
 	for i in range(16):
 		var x := brng.randf_range(-125.0, 275.0)
-		var z := brng.randf_range(474.0, 500.0)
-		var pose := "wade" if z < 480.0 else "swim"
+		var z := brng.randf_range(478.0, 530.0)
+		var pose := "wade" if z < 492.0 else "swim"
 		beach_guests.append({"pose": pose, "pos": Vector3(x, CityLayout.SEA_LEVEL, z), "yaw": brng.randf() * TAU, "seed": brng.randi()})
 	# Volleyballer
 	for i in range(4):

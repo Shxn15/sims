@@ -27,9 +27,17 @@ var _rng := RandomNumberGenerator.new()
 var _lod_timer := 0.0
 
 
-func setup(net: RoadNetwork, count: int) -> void:
+func setup(net: RoadNetwork, count: int, extra_paths: Array[PackedVector3Array] = []) -> void:
 	_rng.seed = 31337
-	for p in net.build_pedestrian_paths():
+	var all: Array = net.build_pedestrian_paths()
+	var net_count := all.size()
+	all.append_array(extra_paths)
+	var graph_paths: Array[PackedVector3Array] = []
+	var graph_cum: Array[PackedFloat32Array] = []
+	var graph_len := PackedFloat32Array()
+	var k := 0
+	for p in all:
+		k += 1
 		var pts: PackedVector3Array = p
 		if pts.size() < 2:
 			continue
@@ -44,8 +52,13 @@ func setup(net: RoadNetwork, count: int) -> void:
 		lengths.append(c[c.size() - 1])
 		_add_end(pts[0], idx, 0)
 		_add_end(pts[pts.size() - 1], idx, 1)
+		if k <= net_count:
+			graph_paths.append(pts)
+			graph_cum.append(c)
+			graph_len.append(c[c.size() - 1])
+	# Routen-Netz nur aus den Gehwegen (Promenaden sind Sackgassen-Wege für Spaziergänger)
 	graph = PedGraph.new()
-	graph.build(paths, cum, lengths)
+	graph.build(graph_paths, graph_cum, graph_len)
 	_spawn(count)
 
 

@@ -90,6 +90,19 @@ func _draw() -> void:
 		if r.grow(-10).has_point(hp):
 			draw_circle(hp, 8.0, Color(1, 1, 1))
 			draw_circle(hp, 6.0, Color(0.95, 0.45, 0.3))
+	# Standardauto (Auto-App)
+	if world and world.vehicles and world.vehicles.home_car and player.vehicle != world.vehicles.home_car:
+		var cp := world_to_screen(world.vehicles.home_car.global_position)
+		if r.grow(-8).has_point(cp):
+			draw_rect(Rect2(cp - Vector2(9, 6), Vector2(18, 12)), Color(1, 1, 1))
+			draw_rect(Rect2(cp - Vector2(7, 4), Vector2(14, 8)), Color(0.18, 0.72, 0.82))
+	# Nachbarn (Familie Sommer)
+	if world:
+		for nb in world.neighbors:
+			var np2 := world_to_screen((nb as Player).global_position)
+			if r.grow(-8).has_point(np2):
+				draw_circle(np2, 7.0, Color(1, 1, 1))
+				draw_circle(np2, 5.0, Color(0.98, 0.6, 0.25))
 	# Andere Figuren des Haushalts
 	if world:
 		for s in world.sims:
