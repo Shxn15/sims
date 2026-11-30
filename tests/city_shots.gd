@@ -159,6 +159,24 @@ func _run() -> void:
 		await _frames(10)
 		await _shot("worldmap")
 		world.world_map.close()
+	if _want("ff_front") or _want("ff_inside") or _want("ff_kitchen"):
+		var bxf := _fastfood_xf()
+		if _want("ff_front"):
+			_free_cam(bxf * Vector3(9.0, 4.5, 24.0), bxf * Vector3(0.0, 2.0, 0.0), 58.0)
+			await _frames(10)
+			await _shot("ff_front")
+		if _want("ff_inside") or _want("ff_kitchen"):
+			p.teleport(bxf * Vector3(0.0, 0.2, 3.0), 0.0)
+			world.city._check_timer = 0.0
+			await _frames(10)
+		if _want("ff_inside"):
+			_free_cam(bxf * Vector3(0.0, 9.5, 12.5), bxf * Vector3(0.0, 0.0, 0.5), 62.0)
+			await _frames(10)
+			await _shot("ff_inside")
+		if _want("ff_kitchen"):
+			_free_cam(bxf * Vector3(1.0, 3.2, 3.2), bxf * Vector3(-0.8, 1.0, -2.9), 62.0)
+			await _frames(10)
+			await _shot("ff_kitchen")
 	if _want("night"):
 		world.cycle.time_of_day = 22.0
 		world.cycle.skip_hours(0.0)
@@ -166,3 +184,10 @@ func _run() -> void:
 		await _frames(30)
 		await _shot("night")
 	get_tree().quit()
+
+
+func _fastfood_xf() -> Transform3D:
+	for b in world.city.plan.buildings:
+		if b["type"] == "fastfood":
+			return FastFoodLayout.building_transform(float(b["y"]))
+	return Transform3D()

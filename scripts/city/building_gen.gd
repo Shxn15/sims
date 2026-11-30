@@ -86,6 +86,8 @@ func build(b: Dictionary, index: int) -> void:
 			_parking(b)
 		"lookout":
 			_lookout(b)
+		"fastfood":
+			FastFoodBuilding.build(self, b)
 
 
 # ============================================================================================

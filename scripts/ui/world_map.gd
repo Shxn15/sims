@@ -12,6 +12,7 @@ var camera_rig: CameraRig
 var map_texture: Texture2D
 var home_pos := Vector3.ZERO
 var is_open := false
+var world: Node
 
 var _root: Control
 var _view: MapView
@@ -110,6 +111,18 @@ class MapView extends Control:
 			var hp := world_to_screen(Vector2(m.home_pos.x, m.home_pos.z))
 			draw_circle(hp, 10.0, Color(1, 1, 1))
 			draw_circle(hp, 7.5, Color(0.95, 0.45, 0.3))
+		# Andere Figuren des Haushalts (mit Namen)
+		if m.world:
+			for s in m.world.sims:
+				var sim := s as Player
+				if sim == m.player:
+					continue
+				var sp := world_to_screen(Vector2(sim.global_position.x, sim.global_position.z))
+				draw_circle(sp, 11.0, Color(1, 1, 1))
+				draw_circle(sp, 8.5, Color(0.7, 0.45, 0.95))
+				var nm := sim.display_name()
+				draw_string_outline(Game.font_black, sp + Vector2(14, 6), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 6, Color(1, 1, 1, 0.95))
+				draw_string(Game.font_black, sp + Vector2(14, 6), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.45, 0.25, 0.7))
 		# Spieler
 		if m.player:
 			var o := nav.origin_position() if nav else m.player.global_position
@@ -209,6 +222,8 @@ func open() -> void:
 		return
 	is_open = true
 	visible = true
+	if world and world.phone:
+		world.phone.close()
 	if camera_rig:
 		camera_rig.release_mouse()
 	if nav:

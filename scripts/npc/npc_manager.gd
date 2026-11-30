@@ -20,6 +20,7 @@ var cum: Array[PackedFloat32Array] = []
 var lengths := PackedFloat32Array()
 var ends := {}                      ## Vector2i -> Array[[pfad, ende(0/1)]]
 var npcs: Array[Npc] = []
+var graph: PedGraph                  ## Routen-Netz für die KI-Figuren des Haushalts
 var player: Player
 var camera_rig: CameraRig
 var _rng := RandomNumberGenerator.new()
@@ -43,6 +44,8 @@ func setup(net: RoadNetwork, count: int) -> void:
 		lengths.append(c[c.size() - 1])
 		_add_end(pts[0], idx, 0)
 		_add_end(pts[pts.size() - 1], idx, 1)
+	graph = PedGraph.new()
+	graph.build(paths, cum, lengths)
 	_spawn(count)
 
 

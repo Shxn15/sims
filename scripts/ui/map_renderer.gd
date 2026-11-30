@@ -114,6 +114,8 @@ func _draw_map() -> void:
 				fill = Color(0.88, 0.84, 0.92)
 			"lookout":
 				fill = Color(0.88, 0.85, 0.75)
+			"fastfood":
+				fill = Color(0.98, 0.72, 0.55)
 		c.draw_colored_polygon(poly, fill)
 		var outline := poly.duplicate()
 		outline.append(poly[0])
@@ -185,6 +187,8 @@ func _draw_map() -> void:
 				_poi(p2, "P", Color(0.25, 0.45, 0.85))
 			"lookout":
 				_poi(p2, "Aussichtspunkt", Color(0.6, 0.45, 0.25))
+			"fastfood":
+				_poi(p2, "Sonnen-Burger", Color(0.92, 0.35, 0.2))
 	if not plan.home.is_empty():
 		var hp: Vector3 = plan.home["pos"]
 		_poi(Vector2(hp.x, hp.z), "Zuhause", Color(0.95, 0.45, 0.3))

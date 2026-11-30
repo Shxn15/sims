@@ -11,6 +11,7 @@ var player: Player
 var camera_rig: CameraRig
 var home_pos := Vector3.ZERO
 var map_texture: Texture2D
+var world: Node
 var _scale := 2.0          ## Pixel pro Meter
 var _font: Font
 var _bold: Font
@@ -84,6 +85,17 @@ func _draw() -> void:
 		if r.grow(-10).has_point(hp):
 			draw_circle(hp, 8.0, Color(1, 1, 1))
 			draw_circle(hp, 6.0, Color(0.95, 0.45, 0.3))
+	# Andere Figuren des Haushalts
+	if world:
+		for s in world.sims:
+			var sim := s as Player
+			if sim == player:
+				continue
+			var sp := world_to_screen(sim.global_position)
+			if r.grow(-8).has_point(sp):
+				draw_circle(sp, 8.0, Color(1, 1, 1))
+				draw_circle(sp, 6.0, Color(0.7, 0.45, 0.95))
+				draw_string(_bold, sp + Vector2(-4, 4.5), sim.display_name().substr(0, 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1))
 	# Spieler-Pfeil (Blickrichtung relativ zur Kamera)
 	var heading: float
 	if player.is_driving():

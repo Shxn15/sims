@@ -74,6 +74,8 @@ static func make_character_fill_light() -> DirectionalLight3D:
 
 
 func set_target(p: Player) -> void:
+	if target and is_instance_valid(target) and target.landed.is_connected(_on_target_landed):
+		target.landed.disconnect(_on_target_landed)
 	target = p
 	target.landed.connect(_on_target_landed)
 	snap_behind(p.facing_yaw)

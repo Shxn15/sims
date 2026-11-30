@@ -1,7 +1,8 @@
 class_name HUD
 extends CanvasLayer
-## Spieler-HUD: Leben & Ausdauer (oben links), Uhrzeit (oben rechts), Kontext-Hinweise,
-## Hilfe-Overlay (F1), Meldungen, Schadens-Vignette und Ohnmacht-Bildschirm.
+## Spieler-HUD: Name, Kontostand, Leben & Ausdauer (oben links), Haushalt (Figurenliste),
+## Uhrzeit (oben rechts), Kontext-Hinweise, Hilfe-Overlay (F1), Meldungen, Speicher-Symbol,
+## Schadens-Vignette und Ohnmacht-Bildschirm.
 
 const VIGNETTE_SHADER := """
 shader_type canvas_item;
@@ -15,6 +16,7 @@ void fragment() {
 
 var player: Player
 var cycle: DayNightCycle
+var world: Node
 
 var root: Control
 var health_bar: StatBar
@@ -32,6 +34,13 @@ var faint: ColorRect
 var faint_label: Label
 var speedometer: Speedometer
 var minimap: Minimap
+var name_label: Label
+var money_label: Label
+var job_label: Label
+var household_box: VBoxContainer
+var save_label: Label
+var _household_timer := 0.0
+var _money_shown := -1
 
 var _help_timer := 14.0
 var _vignette_amount := 0.0
@@ -52,13 +61,27 @@ func _ready() -> void:
 
 
 func setup(p: Player, c: DayNightCycle) -> void:
-	player = p
 	cycle = c
+	set_player(p)
+
+
+## Gesteuerte Figur wechseln (Signale umhängen).
+func set_player(p: Player) -> void:
+	if player and is_instance_valid(player):
+		if player.damaged.is_connected(_on_damaged):
+			player.damaged.disconnect(_on_damaged)
+			player.died.disconnect(_on_died)
+			player.respawned.disconnect(_on_respawned)
+			player.hint_changed.disconnect(_on_hint)
+	player = p
 	minimap.player = p
 	player.damaged.connect(_on_damaged)
 	player.died.connect(_on_died)
 	player.respawned.connect(_on_respawned)
 	player.hint_changed.connect(_on_hint)
+	_on_hint(player.hint)
+	_money_shown = -1
+	_household_timer = 0.0
 
 
 # --------------------------------------------------------------------------------------------
@@ -84,6 +107,18 @@ func _build_status() -> void:
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 10)
 	panel.add_child(vb)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 12)
+	vb.add_child(top)
+	name_label = UiStyle.label("", 24, Game.font_black)
+	top.add_child(name_label)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(sp)
+	money_label = UiStyle.label("", 24, Game.font_black, Color(0.6, 1.0, 0.65))
+	top.add_child(money_label)
+	job_label = UiStyle.label("", 15, Game.font_semibold, UiStyle.TEXT_DIM)
+	vb.add_child(job_label)
 	health_bar = StatBar.new()
 	health_bar.icon = StatBar.Icon.HEART
 	health_bar.color_full = Color(0.4, 0.86, 0.45)
@@ -95,6 +130,11 @@ func _build_status() -> void:
 	stamina_bar.color_low = Color(1.0, 0.55, 0.25)
 	stamina_bar.custom_minimum_size = Vector2(330, 32)
 	vb.add_child(stamina_bar)
+	# Haushalt: alle Figuren mit Geld und Tätigkeit (nur bei mehreren Figuren)
+	household_box = VBoxContainer.new()
+	household_box.add_theme_constant_override("separation", 2)
+	household_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(household_box)
 
 
 func _build_clock() -> void:
@@ -141,7 +181,7 @@ func _build_help() -> void:
 	help_panel = PanelContainer.new()
 	help_panel.add_theme_stylebox_override("panel", UiStyle.panel(22, UiStyle.BG, 18))
 	help_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	help_panel.position = Vector2(28, 150)
+	help_panel.position = Vector2(28, 300)
 	root.add_child(help_panel)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 8)
@@ -158,7 +198,10 @@ func _build_help() -> void:
 		["Leertaste", "Springen / Klettern / Handbremse"],
 		["C", "Ducken an/aus"],
 		["F", "Ins Auto einsteigen / aussteigen"],
-		["E", "Tür öffnen / schließen"],
+		["E", "Tür / Interaktion (Kasse, Küche ...)"],
+		["Pfeil hoch", "Smartphone (Job-App)"],
+		["Tab", "Figur wechseln"],
+		["F5", "Spiel speichern"],
 		["H · L", "Hupe · Autolicht"],
 		["M", "Karte (Klick = Wegpunkt)"],
 		["Maus ziehen", "Kamera drehen"],
@@ -211,8 +254,8 @@ func _build_misc() -> void:
 	toast_box = VBoxContainer.new()
 	toast_box.add_theme_constant_override("separation", 8)
 	toast_box.alignment = BoxContainer.ALIGNMENT_BEGIN
-	toast_box.position = Vector2(-220, 40)
-	toast_box.custom_minimum_size = Vector2(440, 0)
+	toast_box.position = Vector2(-330, 40)
+	toast_box.custom_minimum_size = Vector2(660, 0)
 	toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toast_anchor.add_child(toast_box)
 
@@ -239,6 +282,18 @@ func _process(delta: float) -> void:
 		stamina_bar.set_value(player.stamina / player.max_stamina)
 		stamina_bar.warning = player.exhausted
 		stamina_bar.text = ""
+	if player and player.data:
+		name_label.text = player.data.sim_name
+		if player.data.money != _money_shown:
+			if _money_shown >= 0 and player.data.money > _money_shown:
+				_pulse_money()
+			_money_shown = player.data.money
+			money_label.text = player.data.money_text()
+		job_label.text = player.data.job_title() + ("  ·  im Dienst" if player.on_shift else "")
+	_household_timer -= delta
+	if _household_timer <= 0.0:
+		_household_timer = 0.5
+		_refresh_household()
 	if player:
 		var driving := player.is_driving()
 		speedometer.visible = driving
@@ -283,6 +338,8 @@ func toast(text: String, color := Color(1, 1, 1)) -> void:
 	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var l := UiStyle.label(text, 22, Game.font_bold, color)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(630, 0)
 	pc.add_child(l)
 	toast_box.add_child(pc)
 	pc.modulate.a = 0.0
@@ -333,3 +390,47 @@ func _on_respawned() -> void:
 	var tw := create_tween().set_parallel(true)
 	tw.tween_property(faint, "color:a", 0.0, 0.8)
 	tw.tween_property(faint_label, "modulate:a", 0.0, 0.5)
+
+
+func _pulse_money() -> void:
+	money_label.pivot_offset = money_label.size * 0.5
+	var tw := create_tween()
+	tw.tween_property(money_label, "scale", Vector2(1.25, 1.25), 0.12)
+	tw.tween_property(money_label, "scale", Vector2.ONE, 0.25)
+
+
+func _refresh_household() -> void:
+	if world == null:
+		return
+	var sims: Array = world.sims
+	household_box.visible = sims.size() > 1
+	if not household_box.visible:
+		return
+	while household_box.get_child_count() < sims.size() + 1:
+		var l := UiStyle.label("", 15, Game.font_semibold, UiStyle.TEXT_DIM)
+		household_box.add_child(l)
+	(household_box.get_child(0) as Label).text = "Haushalt  (Tab = wechseln)"
+	(household_box.get_child(0) as Label).add_theme_color_override("font_color", Color(1.0, 0.86, 0.45))
+	for i in range(sims.size()):
+		var s: Player = sims[i]
+		var l := household_box.get_child(i + 1) as Label
+		var me := s == player
+		l.text = "%s %s · %s · %s" % [">" if me else " ", s.display_name(), s.data.money_text() if s.data else "", world.activity_of(s)]
+		l.add_theme_color_override("font_color", Color(1, 1, 1) if me else UiStyle.TEXT_DIM)
+	for i in range(sims.size() + 1, household_box.get_child_count()):
+		household_box.get_child(i).queue_free()
+
+
+## Kurzes "Gespeichert"-Symbol unten rechts.
+func show_save_icon() -> void:
+	if save_label == null:
+		save_label = UiStyle.label("Gespeichert", 18, Game.font_black, Color(0.7, 1.0, 0.75), 6)
+		save_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		save_label.position = Vector2(-170, -78)
+		save_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root.add_child(save_label)
+	save_label.modulate.a = 1.0
+	var tw := save_label.create_tween()
+	tw.tween_interval(1.5)
+	tw.tween_property(save_label, "modulate:a", 0.0, 0.8)
+

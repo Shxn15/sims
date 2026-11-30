@@ -1,7 +1,8 @@
 class_name Player
 extends CharacterBody3D
-## Steuerbarer Charakter: Laufen, Sprinten (Ausdauer), Springen, Ducken, Klettern.
-## Bewegung ist kamerarelativ. Die Optik (CharacterModel) wird pro Physik-Tick animiert.
+## Eine Figur des Haushalts: Laufen, Sprinten (Ausdauer), Springen, Ducken, Klettern, Autofahren,
+## Interaktionen (Türen, Restaurant ...), Tragen. Gesteuert wird immer nur eine Figur (controlled);
+## die anderen bewegt ihre KI (SimBrain). Die Optik (CharacterModel) wird pro Physik-Tick animiert.
 
 signal damaged(amount: float, reason: String)
 signal died
@@ -50,6 +51,18 @@ const COYOTE_TIME := 0.12
 const JUMP_BUFFER := 0.15
 
 var gender: int = Game.Gender.MALE
+var appearance: Dictionary = {}
+var data: SimData                   ## Name, Geld, Job dieser Figur
+var controlled := true              ## vom Spieler gesteuert (sonst KI)
+var brain: Node                     ## SimBrain für nicht gesteuerte Figuren
+var busy := false                   ## z. B. im Küchen-Minispiel: keine Bewegung/Sprünge
+var busy_yaw := NAN                 ## Blickrichtung während busy
+var carrying: Node3D                ## getragener Gegenstand (Tablett, Becher ...)
+var carrying_kind := ""
+var on_shift := false               ## arbeitet gerade (Uniform, Kasse ...)
+var ai_move := Vector3.ZERO         ## Bewegungsrichtung der KI (Welt), Länge 0..1
+var ai_sprint := false
+var hint_override := ""             ## Hinweis, den z. B. ein Minispiel vorgibt
 var model: CharacterModel
 var camera_rig: CameraRig
 var state: int = State.NORMAL
@@ -107,6 +120,8 @@ var _v_local_to := Transform3D()
 var _v_exit_point := Vector3.ZERO
 var _v_engine_timer := -1.0
 var _interact_timer := 0.0
+var _interaction := {}
+var _name_label: Label3D
 
 
 func _ready() -> void:
@@ -121,7 +136,10 @@ func _ready() -> void:
 	model = CharacterModel.new()
 	model.name = "Model"
 	add_child(model)
-	model.build(gender)
+	if appearance.is_empty():
+		appearance = data.appearance if data != null else Appearance.default_for(gender)
+	model.build_from(appearance)
+	gender = model.gender
 
 	_capsule = CapsuleShape3D.new()
 	_capsule.radius = radius
@@ -135,6 +153,51 @@ func _ready() -> void:
 	stamina = max_stamina
 	model.rotation.y = facing_yaw
 	model.reset_secondary()
+	_name_label = Label3D.new()
+	_name_label.name = "Namensschild"
+	_name_label.font = Game.font_black
+	_name_label.font_size = 56
+	_name_label.pixel_size = 0.005
+	_name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_name_label.outline_size = 14
+	_name_label.outline_modulate = Color(0.08, 0.1, 0.16, 0.85)
+	_name_label.modulate = Color(1.0, 0.95, 0.7)
+	_name_label.no_depth_test = false
+	_name_label.position = Vector3(0, model.stand_height + 0.32, 0)
+	_name_label.visible = false
+	_name_label.text = data.sim_name if data else ""
+	add_child(_name_label)
+	set_controlled(controlled)
+
+
+## Steuerung übernehmen (true) oder an die KI abgeben (false).
+func set_controlled(on: bool) -> void:
+	controlled = on
+	ai_move = Vector3.ZERO
+	ai_sprint = false
+	if _collider:
+		_collider.disabled = not on or state == State.VEHICLE
+	if _name_label:
+		_name_label.visible = not on
+	if brain and brain.has_method("on_control_changed"):
+		brain.on_control_changed(on)
+
+
+func display_name() -> String:
+	return data.sim_name if data else "Sim"
+
+
+## Eingaben nur für die gesteuerte Figur (und nicht während eines Minispiels).
+func _act_pressed(action: String) -> bool:
+	return controlled and not busy and Input.is_action_pressed(action)
+
+
+func _act_just(action: String) -> bool:
+	return controlled and not busy and Input.is_action_just_pressed(action)
+
+
+func _act_strength(action: String) -> float:
+	return Input.get_action_strength(action) if controlled and not busy else 0.0
 
 
 # ============================================================================================
@@ -144,6 +207,12 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	_regrab_timer = maxf(_regrab_timer - delta, 0.0)
 	_land_slow = maxf(_land_slow - delta, 0.0)
+	if not controlled and brain and state != State.VEHICLE and state != State.DEAD:
+		# KI-Figur: bewegt sich kinematisch entlang ihrer Wege (siehe SimBrain)
+		brain.physics_step(delta)
+		_update_stamina(delta)
+		_update_model(delta)
+		return
 	match state:
 		State.NORMAL:
 			_physics_normal(delta)
@@ -160,7 +229,7 @@ func _physics_process(delta: float) -> void:
 		State.VEHICLE:
 			_physics_vehicle(delta)
 	_interact_timer = maxf(_interact_timer - delta, 0.0)
-	if state == State.NORMAL and is_grounded():
+	if controlled and state == State.NORMAL and is_grounded():
 		_check_interactions()
 	_update_stamina(delta)
 	_update_health(delta)
@@ -177,25 +246,27 @@ func _physics_normal(delta: float) -> void:
 	var moving := dir.length() > 0.15
 
 	_update_crouch_input(on_floor)
-	var want_sprint := Input.is_action_pressed("sprint") and moving and not crouching
+	var want_sprint := (_act_pressed("sprint") or (not controlled and ai_sprint)) and moving and not crouching and carrying == null
 	sprinting = want_sprint and not exhausted and stamina > 0.0
 
 	# Blickrichtung
 	var target_yaw := facing_yaw
 	if moving:
 		target_yaw = atan2(-dir.x, -dir.z)
-	elif camera_rig and camera_rig.is_steering():
+	elif busy and not is_nan(busy_yaw):
+		target_yaw = busy_yaw
+	elif controlled and camera_rig and camera_rig.is_steering():
 		target_yaw = camera_rig.yaw
 	_turn_towards(target_yaw, turn_speed, delta)
 
-	# Springen / Klettern
-	if Input.is_action_just_pressed("jump"):
+	# Springen / Klettern (nicht mit vollen Händen)
+	if _act_just("jump"):
 		_jump_buffer = JUMP_BUFFER
 	else:
 		_jump_buffer = maxf(_jump_buffer - delta, 0.0)
 	_coyote = COYOTE_TIME if on_floor else maxf(_coyote - delta, 0.0)
 	if _jump_buffer > 0.0:
-		if on_floor and _try_climb_from_ground(dir):
+		if on_floor and carrying == null and _try_climb_from_ground(dir):
 			return
 		if _coyote > 0.0:
 			var can_jump := true
@@ -249,7 +320,7 @@ func _physics_normal(delta: float) -> void:
 	if is_on_floor() and not on_floor:
 		_on_landed(-vy_before)
 
-	if not is_on_floor() and _regrab_timer <= 0.0 and velocity.y < 2.5:
+	if not is_on_floor() and _regrab_timer <= 0.0 and velocity.y < 2.5 and carrying == null:
 		_try_air_grab(dir)
 
 
@@ -259,6 +330,10 @@ func _physics_normal(delta: float) -> void:
 
 ## Kamerarelative Bewegungsrichtung (Welt), Länge 0..1.
 func get_move_direction() -> Vector3:
+	if not controlled:
+		return ai_move.limit_length(1.0)
+	if busy:
+		return Vector3.ZERO
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	if camera_rig and camera_rig.both_buttons_held():
 		input.y = -1.0
@@ -280,11 +355,13 @@ func _turn_towards(target_yaw: float, rate: float, delta: float) -> void:
 
 func _update_crouch_input(on_floor: bool) -> void:
 	if crouch_toggle:
-		if Input.is_action_just_pressed("crouch"):
+		if _act_just("crouch"):
 			_want_crouch = not _want_crouch
 	else:
-		_want_crouch = Input.is_action_pressed("crouch")
-	if Input.is_action_just_pressed("sprint") and _want_crouch:
+		_want_crouch = _act_pressed("crouch")
+	if _act_just("sprint") and _want_crouch:
+		_want_crouch = false
+	if carrying != null:
 		_want_crouch = false
 	if _want_crouch and not crouching and on_floor:
 		crouching = true
@@ -514,10 +591,10 @@ func _physics_hang(delta: float) -> void:
 	if _hang_auto and _state_t > 0.1:
 		_start_climb_up()
 		return
-	if _state_t > 0.15 and (Input.is_action_just_pressed("jump") or toward > 0.6):
+	if _state_t > 0.15 and (_act_just("jump") or toward > 0.6):
 		_start_climb_up()
 		return
-	if _state_t > 0.1 and (Input.is_action_just_pressed("crouch") or toward < -0.6):
+	if _state_t > 0.1 and (_act_just("crouch") or toward < -0.6):
 		_drop_from_hang()
 		return
 	if absf(side) > 0.4:
@@ -742,7 +819,7 @@ func teleport(pos: Vector3, yaw: float) -> void:
 	model.rotation.y = yaw
 	reset_physics_interpolation()
 	model.reset_secondary()
-	if camera_rig:
+	if camera_rig and controlled:
 		camera_rig.snap_behind(yaw)
 
 
@@ -759,14 +836,16 @@ func _update_model(delta: float) -> void:
 	model.rotation.y = facing_yaw
 	var hspeed := Vector3(velocity.x, 0.0, velocity.z).length()
 	model.speed = hspeed if state == State.NORMAL else 0.0
-	model.on_floor = is_grounded() or state != State.NORMAL
-	model.vertical_speed = velocity.y
+	# KI-Figuren bewegen sich kinematisch (kein move_and_slide) und stehen immer auf dem Boden
+	model.on_floor = is_grounded() or state != State.NORMAL or (not controlled and brain != null)
+	model.vertical_speed = velocity.y if controlled else 0.0
 	model.crouch_target = 1.0 if crouching else 0.0
 	model.turn_rate = _turn_rate if state == State.NORMAL else 0.0
 	model.exhaustion = 1.0 - stamina / max_stamina
 	model.shimmy_velocity = lerpf(model.shimmy_velocity, _shimmy_input, 1.0 - exp(-10.0 * delta))
 	model.hand_target_l = _grip[0]
 	model.hand_target_r = _grip[1]
+	model.carry = 1.0 if carrying != null else 0.0
 	match state:
 		State.JUMP_GRAB:
 			model.mode = CharacterModel.Mode.JUMP_GRAB
@@ -794,6 +873,19 @@ func _update_hint(delta: float) -> void:
 		return
 	_hint_timer = 0.12
 	var text := ""
+	if not controlled:
+		text = ""
+	elif hint_override != "":
+		text = hint_override
+	else:
+		text = _state_hint()
+	if text != hint:
+		hint = text
+		hint_changed.emit(hint)
+
+
+func _state_hint() -> String:
+	var text := ""
 	match state:
 		State.HANG:
 			text = "[W] Hochziehen    [A] [D] Hangeln    [S] Loslassen"
@@ -802,21 +894,24 @@ func _update_hint(delta: float) -> void:
 				text = "[F] Aussteigen    [Leertaste] Handbremse    [H] Hupe    [L] Licht"
 		State.NORMAL:
 			if is_grounded():
-				var car := nearest_car()
+				var inter := best_interaction()
+				var car := nearest_car() if carrying == null else null
 				var door := nearest_door() if car == null else null
-				if car != null:
+				if not inter.is_empty() and (door == null or float(inter["dist"]) < door.opening_center().distance_to(global_position + Vector3.UP)):
+					text = inter["text"]
+					if car != null:
+						text += "    [F] Einsteigen"
+				elif car != null:
 					text = "[F] Einsteigen"
 				elif door != null:
 					text = "[E] Tür schließen" if door.is_open else "[E] Tür öffnen"
-				else:
+				elif carrying == null:
 					var ledge := find_ledge(global_position, facing_vector(), 0.45, model.hang_reach + 0.85)
 					if not ledge.is_empty():
 						text = "[Leertaste] Klettern"
 		State.DEAD:
 			text = ""
-	if text != hint:
-		hint = text
-		hint_changed.emit(hint)
+	return text
 
 
 ## Am Boden (inkl. kurzer Schwebephase beim Treppensteigen).
@@ -879,19 +974,78 @@ func nearest_car(max_dist := 2.6) -> Car:
 
 
 func _check_interactions() -> void:
-	if _interact_timer > 0.0:
+	if _interact_timer > 0.0 or busy:
 		return
-	if Input.is_action_just_pressed("vehicle_enter"):
+	if Input.is_action_just_pressed("vehicle_enter") and carrying == null:
 		var car := nearest_car()
 		if car != null:
 			enter_vehicle(car)
 			_interact_timer = 0.3
 			return
 	if Input.is_action_just_pressed("interact"):
+		var inter := best_interaction()
 		var door := nearest_door()
+		if not inter.is_empty() and (door == null or float(inter["dist"]) < door.opening_center().distance_to(global_position + Vector3.UP)):
+			(inter["action"] as Callable).call()
+			_interact_timer = 0.25
+			_hint_timer = 0.0
+			return
 		if door != null:
 			door.toggle()
 			_interact_timer = 0.25
+
+
+## Beste Interaktion in der Nähe (Restaurant-Stationen, Tische, Stempeluhr ...).
+## Anbieter sind Knoten in der Gruppe "interaction_providers" mit query_interaction(player) ->
+## {"text": "[E] ...", "dist": float, "action": Callable} oder {}.
+func best_interaction() -> Dictionary:
+	var best := {}
+	var best_d := INF
+	for n in get_tree().get_nodes_in_group("interaction_providers"):
+		var r: Dictionary = n.query_interaction(self)
+		if r.is_empty():
+			continue
+		var d := float(r.get("dist", 99.0))
+		if d < best_d:
+			best_d = d
+			best = r
+	return best
+
+
+# ============================================================================================
+# Tragen (Tablett, Becher, Burger ...)
+# ============================================================================================
+
+## Nimmt einen Gegenstand in beide Hände (wide = breit wie ein Tablett).
+func carry_item(item: Node3D, kind: String, wide := false) -> void:
+	if carrying != null:
+		return
+	carrying = item
+	carrying_kind = kind
+	if item.get_parent():
+		item.get_parent().remove_child(item)
+	model.add_child(item)
+	item.position = model.carry_point() + (Vector3(0, -0.04, -0.06) if wide else Vector3.ZERO)
+	item.rotation = Vector3.ZERO
+	model.carry_wide = 1.0 if wide else 0.0
+	_hint_timer = 0.0
+
+
+## Legt den getragenen Gegenstand ab und gibt ihn zurück (der Aufrufer hängt ihn neu ein).
+func drop_carry() -> Node3D:
+	var item := carrying
+	carrying = null
+	carrying_kind = ""
+	if item and item.get_parent() == model:
+		model.remove_child(item)
+	_hint_timer = 0.0
+	return item
+
+
+## Uniform an/aus (Schichtbeginn/-ende).
+func set_on_shift(on: bool) -> void:
+	on_shift = on
+	model.set_uniform(on)
 
 
 func enter_vehicle(car: Car) -> void:
@@ -958,15 +1112,23 @@ func _physics_vehicle(delta: float) -> void:
 				car.set_active(true)
 		VPhase.DRIVE:
 			global_position = car.global_position
-			car.throttle_in = Input.get_action_strength("move_forward")
-			car.brake_in = Input.get_action_strength("move_back")
-			car.steer_in = Input.get_axis("move_right", "move_left")
-			car.handbrake_in = Input.is_action_pressed("handbrake")
-			car.horn_in = Input.is_action_pressed("horn")
-			if Input.is_action_just_pressed("headlights"):
-				car.headlights = not car.headlights
-			if Input.is_action_just_pressed("vehicle_enter") and _vt > 0.3:
-				_request_exit()
+			if controlled:
+				car.throttle_in = Input.get_action_strength("move_forward")
+				car.brake_in = Input.get_action_strength("move_back")
+				car.steer_in = Input.get_axis("move_right", "move_left")
+				car.handbrake_in = Input.is_action_pressed("handbrake")
+				car.horn_in = Input.is_action_pressed("horn")
+				if Input.is_action_just_pressed("headlights"):
+					car.headlights = not car.headlights
+				if Input.is_action_just_pressed("vehicle_enter") and _vt > 0.3:
+					_request_exit()
+			else:
+				# Nicht mehr gesteuert: anhalten und aussteigen
+				car.throttle_in = 0.0
+				car.steer_in = 0.0
+				car.horn_in = false
+				if _v_exit_point == Vector3.ZERO:
+					_request_exit()
 			if _v_exit_point != Vector3.ZERO:
 				# langsam werden, dann aussteigen
 				car.throttle_in = 0.0
@@ -1055,14 +1217,14 @@ func _finish_exit() -> void:
 	facing_yaw = atan2(-away.x, -away.z)
 	reset_physics_interpolation()
 	model.reset_secondary()
-	_collider.disabled = false
+	_collider.disabled = not controlled
 	car.set_engine(false)
 	car.driver = null
 	car.throttle_in = 0.0
 	car.brake_in = 0.0
 	car.steer_in = 0.0
 	car.horn_in = false
-	if camera_rig:
+	if camera_rig and controlled:
 		camera_rig.snap_behind(facing_yaw)
 	vehicle_exited.emit(car)
 	_next_vphase(VPhase.EXIT_CLOSE)
@@ -1078,7 +1240,7 @@ func _leave_vehicle_now() -> void:
 	if model.get_parent() != self:
 		model.reparent(self, false)
 	model.transform = Transform3D()
-	_collider.disabled = false
+	_collider.disabled = not controlled
 	_v_exit_point = Vector3.ZERO
 	vehicle = null
 	vphase = VPhase.NONE

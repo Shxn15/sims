@@ -1,6 +1,7 @@
 extends Node
 ## Globaler Spielzustand (Autoload "Game").
-## Hält die Charakterwahl, Grafikeinstellungen und gemeinsame Ressourcen (Schriften).
+## Hält den Haushalt (alle spielbaren Figuren), den Spielstand (lokal gespeichert),
+## Grafikeinstellungen und gemeinsame Ressourcen (Schriften, Klänge).
 
 signal quality_changed(level: int)
 
@@ -8,9 +9,13 @@ enum Gender { MALE, FEMALE }
 enum Quality { LOW, MEDIUM, HIGH, ULTRA }
 
 const GAME_TITLE := "Projekt Leben"
-const GAME_VERSION := "v0.1"
+const GAME_VERSION := "v0.2"
 const QUALITY_NAMES: Array[String] = ["Niedrig", "Mittel", "Hoch", "Ultra"]
 const SETTINGS_PATH := "user://einstellungen.cfg"
+const SAVE_PATH := "user://spielstand.json"
+const SAVE_VERSION := 2
+const MAX_SIMS := 6
+const START_MONEY := 25000          ## 250,00 € Startkapital pro Figur
 
 ## Physik-Ebenen (siehe Projekteinstellungen > Layer Names).
 const LAYER_WORLD := 1      # Boden, Straßen, Wände, Parcours – kletterbar
@@ -21,6 +26,15 @@ const LAYER_ROOF := 16      # Hausdächer (die Kamera ignoriert sie, damit man i
 
 var selected_gender: int = Gender.MALE
 var quality: int = Quality.HIGH
+
+## Haushalt: alle spielbaren Figuren und welche gerade gesteuert wird
+var household: Array[SimData] = []
+var active_sim := 0
+## Weltzustand, mit dem das nächste Spiel startet (aus dem Spielstand)
+var world_time := 9.0
+var world_day := 1
+var save_path := SAVE_PATH
+var last_save_unix := 0
 var show_fps := false
 var mouse_sensitivity := 1.0
 
@@ -40,6 +54,9 @@ func _ready() -> void:
 	font_semibold = _make_weight(600)
 	font_bold = _make_weight(800)
 	font_black = _make_weight(950)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--save="):
+			save_path = arg.substr(7)
 	_load_settings()
 	apply_viewport_quality()
 	for i in range(10):
@@ -173,3 +190,113 @@ func _save_settings() -> void:
 	cfg.set_value("grafik", "vollbild", is_fullscreen())
 	cfg.set_value("steuerung", "maus_empfindlichkeit", mouse_sensitivity)
 	cfg.save(SETTINGS_PATH)
+
+
+# ============================================================================================
+# Haushalt & Spielstand
+# ============================================================================================
+
+## Neuer Haushalt (z. B. aus dem Charakter-Editor). Startet morgens an Tag 1.
+func new_household(sims: Array[SimData]) -> void:
+	household = sims
+	for i in range(household.size()):
+		household[i].id = i + 1
+		household[i].has_pos = false
+	active_sim = 0
+	world_time = 9.0
+	world_day = 1
+
+
+## Standard-Haushalt mit einer Figur (Schnellstart / Tests).
+func default_household(gender: int) -> void:
+	var s := SimData.create("Max" if gender == Gender.MALE else "Lea", Appearance.default_for(gender))
+	var list: Array[SimData] = [s]
+	new_household(list)
+
+
+func active_data() -> SimData:
+	if household.is_empty():
+		return null
+	return household[clampi(active_sim, 0, household.size() - 1)]
+
+
+func has_save() -> bool:
+	return FileAccess.file_exists(save_path)
+
+
+## Speichert den Haushalt und die Uhrzeit. Mit world werden vorher Positionen übernommen.
+func save_game(world: Node = null) -> bool:
+	if household.is_empty():
+		return false
+	if world != null and world.has_method("sync_to_data"):
+		world.sync_to_data()
+	var sims := []
+	for s in household:
+		sims.append(s.to_dict())
+	var data := {
+		"version": SAVE_VERSION, "game": GAME_VERSION, "saved_at": Time.get_unix_time_from_system(),
+		"day": world_day, "time": world_time, "active": active_sim, "sims": sims,
+	}
+	var dir := save_path.get_base_dir()
+	if dir != "" and not DirAccess.dir_exists_absolute(dir):
+		DirAccess.make_dir_recursive_absolute(dir)
+	# Erst in eine Temp-Datei schreiben, dann umbenennen (kein kaputter Spielstand bei Absturz)
+	var tmp := save_path + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		push_warning("Spielstand konnte nicht geschrieben werden: %s" % error_string(FileAccess.get_open_error()))
+		return false
+	f.store_string(JSON.stringify(data, "\t"))
+	f.close()
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(save_path)
+	var err := DirAccess.rename_absolute(tmp, save_path)
+	if err != OK:
+		push_warning("Spielstand umbenennen fehlgeschlagen: %s" % error_string(err))
+		return false
+	last_save_unix = int(Time.get_unix_time_from_system())
+	return true
+
+
+## Lädt den Spielstand. Gibt false zurück, wenn keiner da oder er beschädigt ist.
+func load_game() -> bool:
+	var info := read_save_info()
+	if info.is_empty():
+		return false
+	var list: Array[SimData] = []
+	for d in info.get("sims", []):
+		if d is Dictionary:
+			list.append(SimData.from_dict(d))
+	if list.is_empty():
+		return false
+	for i in range(list.size()):
+		if list[i].id <= 0:
+			list[i].id = i + 1
+	household = list
+	active_sim = clampi(int(info.get("active", 0)), 0, list.size() - 1)
+	world_time = fposmod(float(info.get("time", 9.0)), 24.0)
+	world_day = maxi(1, int(info.get("day", 1)))
+	return true
+
+
+## Liest den Spielstand nur (für das Hauptmenü: Namen, Tag, Geld).
+func read_save_info() -> Dictionary:
+	if not has_save():
+		return {}
+	var text := FileAccess.get_file_as_string(save_path)
+	var parsed: Variant = JSON.parse_string(text)
+	if not parsed is Dictionary:
+		push_warning("Spielstand ist beschädigt: " + save_path)
+		return {}
+	return parsed
+
+
+func delete_save() -> void:
+	if has_save():
+		DirAccess.remove_absolute(save_path)
+
+
+## Ordner, in dem Spielstand und Einstellungen liegen (für die Anzeige im Menü).
+func save_folder() -> String:
+	return ProjectSettings.globalize_path(save_path.get_base_dir())
+

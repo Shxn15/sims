@@ -8,6 +8,7 @@ extends RefCounted
 ##  - Osten: Wohngebiet mit geschwungenen Straßen und Wendehammer
 ##  - Norden: der Sonnenberg mit Serpentinen ("Bergstraße") und Aussichtspunkt
 ##  - außen: die "Ringstraße" mit langen Kurven
+##  - Parkring/Ecke Südstraße: Fastfood-Restaurant "Sonnen-Burger"
 
 const HALF := 300.0                 ## halbe Kantenlänge des bebaubaren Geländes
 const WORLD_LIMIT := 292.0          ## unsichtbare Weltgrenze
@@ -149,4 +150,5 @@ static func special_sites() -> Array:
 		{"type": "supermarket", "pos": Vector2(-170, 128), "size": Vector2(36, 22), "yaw": 180.0},
 		{"type": "parking", "pos": Vector2(-170, 82), "size": Vector2(60, 46), "yaw": 0.0},
 		{"type": "lookout", "pos": Vector2(18, -248), "size": Vector2(16, 11), "yaw": 0.0},
+		{"type": "fastfood", "pos": FastFoodLayout.SITE_POS, "size": FastFoodLayout.SITE_SIZE, "yaw": FastFoodLayout.SITE_YAW},
 	]

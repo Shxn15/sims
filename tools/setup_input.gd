@@ -1,12 +1,15 @@
 extends SceneTree
 ## Schreibt die Eingabe-Aktionen (Input Map), Physik-Ebenen-Namen und globale Shader-Werte in project.godot.
 ## Aufruf:  godot --headless --path . --script res://tools/setup_input.gd
+##
+## Laufen und Fahren nur mit W A S D – die Pfeiltasten gehören dem Smartphone
+## (Pfeil hoch = Handy öffnen, Pfeiltasten = Apps/Einträge wechseln).
 
 const ACTIONS := {
-	"move_forward": [KEY_W, KEY_UP],
-	"move_back": [KEY_S, KEY_DOWN],
-	"move_left": [KEY_A, KEY_LEFT],
-	"move_right": [KEY_D, KEY_RIGHT],
+	"move_forward": [KEY_W],
+	"move_back": [KEY_S],
+	"move_left": [KEY_A],
+	"move_right": [KEY_D],
 	"jump": [KEY_SPACE],
 	"crouch": [KEY_C],
 	"sprint": [KEY_SHIFT],
@@ -22,6 +25,24 @@ const ACTIONS := {
 	"toggle_fps": [KEY_F3],
 	"respawn": [KEY_R],
 	"time_skip": [KEY_T],
+	# Smartphone
+	"phone_up": [KEY_UP],
+	"phone_down": [KEY_DOWN],
+	"phone_left": [KEY_LEFT],
+	"phone_right": [KEY_RIGHT],
+	"phone_select": [KEY_ENTER, KEY_KP_ENTER],
+	"phone_back": [KEY_BACKSPACE],
+	# Figuren wechseln, Schnellspeichern
+	"switch_character": [KEY_TAB],
+	"quick_save": [KEY_F5],
+	# Auswahl in Küchen-Minispielen (Getränk, Eissorte, Burger-Zutaten)
+	"choice_1": [KEY_1, KEY_KP_1],
+	"choice_2": [KEY_2, KEY_KP_2],
+	"choice_3": [KEY_3, KEY_KP_3],
+	"choice_4": [KEY_4, KEY_KP_4],
+	"choice_5": [KEY_5, KEY_KP_5],
+	"choice_6": [KEY_6, KEY_KP_6],
+	"choice_7": [KEY_7, KEY_KP_7],
 }
 
 const LAYERS := {
@@ -45,6 +66,11 @@ func _init() -> void:
 	for layer in LAYERS:
 		ProjectSettings.set_setting("layer_names/3d_physics/layer_%d" % layer, LAYERS[layer])
 	ProjectSettings.set_setting("shader_globals/city_night", {"type": "float", "value": 0.0})
+	# Spielstände & Einstellungen unter %APPDATA%/ProjektLeben (Windows) bzw. ~/.local/share/ProjektLeben
+	ProjectSettings.set_setting("application/config/use_custom_user_dir", true)
+	ProjectSettings.set_setting("application/config/custom_user_dir_name", "ProjektLeben")
+	ProjectSettings.set_setting("application/config/version", "0.2.0")
+	ProjectSettings.set_setting("application/config/description", "Lebenssimulation im Cartoon-Stil – Prototyp")
 	var err := ProjectSettings.save()
 	print("Projekteinstellungen gespeichert: ", error_string(err))
 	quit()

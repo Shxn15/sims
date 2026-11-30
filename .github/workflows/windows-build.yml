@@ -50,11 +50,16 @@ jobs:
           chmod +x ~/godot-bin/godot
           ~/godot-bin/godot --headless --path . --import || true
 
-      - name: Spielmechanik-Tests (Mann + Frau)
+      - name: Tests (Bewegung, Auto, Karte, Fastfood-Job, Haushalt, Menü/Speichern)
         run: |
-          ~/godot-bin/godot --headless --path . --fixed-fps 60 --quit-after 20000 res://tests/test_runner.tscn
-          ~/godot-bin/godot --headless --path . --fixed-fps 60 --quit-after 20000 res://tests/test_runner.tscn -- --female
-          ~/godot-bin/godot --headless --path . --fixed-fps 60 --quit-after 3000 res://tests/ui_flow_test.tscn
+          G="$HOME/godot-bin/godot --headless --path . --fixed-fps 60 --quit-after 40000"
+          $G res://tests/test_runner.tscn
+          $G res://tests/test_runner.tscn -- --female
+          $G res://tests/vehicle_test.tscn
+          $G res://tests/map_test.tscn
+          $G res://tests/restaurant_test.tscn
+          $G res://tests/household_test.tscn
+          $G res://tests/ui_flow_test.tscn
 
       - name: Windows-Export
         run: |

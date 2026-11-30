@@ -70,9 +70,8 @@ func _place(pos: Vector3, yaw: float) -> void:
 
 
 func _menu_shot() -> void:
-	var menu := CharacterSelect.new()
+	var menu := MainMenu.new()
 	add_child(menu)
-	menu.hovered = 1 if Game.selected_gender == Game.Gender.FEMALE else 0
 	for i in range(40):
 		await get_tree().physics_frame
 	await _shot("menu")

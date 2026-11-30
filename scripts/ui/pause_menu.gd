@@ -1,14 +1,18 @@
 class_name PauseMenu
 extends CanvasLayer
-## Pausemenü (Esc): Weiter, Grafikqualität, Vollbild, Charakter wechseln, Beenden.
+## Pausemenü (Esc): Weiter, Speichern, Haushalt bearbeiten (Figuren ändern/hinzufügen),
+## Grafikqualität, Vollbild, Hauptmenü, Beenden. Speichert beim Verlassen automatisch.
 
 signal quit_to_menu
+signal edit_household
 
 var camera_rig: CameraRig
+var world: Node
 var is_open := false
 var _quality_button: Button
 var _fullscreen_button: Button
 var _first_button: Button
+var _save_info: Label
 
 
 func _ready() -> void:
@@ -26,7 +30,7 @@ func _ready() -> void:
 	panel.add_theme_stylebox_override("panel", UiStyle.panel(30, UiStyle.BG_SOLID, 34))
 	center.add_child(panel)
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 14)
+	vb.add_theme_constant_override("separation", 12)
 	panel.add_child(vb)
 	var title := UiStyle.label("Pause", 54, Game.font_black)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -35,12 +39,20 @@ func _ready() -> void:
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(sub)
 	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 8)
+	spacer.custom_minimum_size = Vector2(0, 6)
 	vb.add_child(spacer)
 
 	_first_button = UiStyle.button("Weiter spielen")
 	_first_button.pressed.connect(close)
 	vb.add_child(_first_button)
+	var save := UiStyle.button("Spiel speichern")
+	save.pressed.connect(_save)
+	vb.add_child(save)
+	var household := UiStyle.button("Haushalt bearbeiten")
+	household.pressed.connect(func() -> void:
+		close()
+		edit_household.emit())
+	vb.add_child(household)
 	_quality_button = UiStyle.button("")
 	_quality_button.pressed.connect(func() -> void:
 		Game.cycle_quality()
@@ -51,14 +63,21 @@ func _ready() -> void:
 		Game.toggle_fullscreen()
 		_refresh.call_deferred())
 	vb.add_child(_fullscreen_button)
-	var change := UiStyle.button("Charakter wechseln")
-	change.pressed.connect(func() -> void:
+	var menu := UiStyle.button("Speichern & Hauptmenü")
+	menu.pressed.connect(func() -> void:
 		close()
 		quit_to_menu.emit())
-	vb.add_child(change)
-	var quit := UiStyle.button("Spiel beenden")
-	quit.pressed.connect(func() -> void: get_tree().quit())
+	vb.add_child(menu)
+	var quit := UiStyle.button("Speichern & Beenden")
+	quit.pressed.connect(func() -> void:
+		Game.save_game(world)
+		get_tree().quit())
 	vb.add_child(quit)
+	_save_info = UiStyle.label("", 14, Game.font_semibold, UiStyle.TEXT_DIM)
+	_save_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_save_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_save_info.custom_minimum_size = Vector2(340, 0)
+	vb.add_child(_save_info)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -86,6 +105,14 @@ func close() -> void:
 	get_tree().paused = false
 
 
+func _save() -> void:
+	if Game.save_game(world):
+		_save_info.text = "Gespeichert!\n%s" % Game.save_folder()
+	else:
+		_save_info.text = "Speichern fehlgeschlagen."
+
+
 func _refresh() -> void:
 	_quality_button.text = "Grafik: %s" % Game.QUALITY_NAMES[Game.quality]
 	_fullscreen_button.text = "Vollbild: %s" % ("An" if Game.is_fullscreen() else "Aus")
+	_save_info.text = "Speicherort: %s" % Game.save_folder()

@@ -11,6 +11,7 @@ var spawn_position := Vector3(0, 0, 14)
 var spawn_yaw := 0.0
 var doors: Array[Door] = []
 var player: Node3D
+var restaurant: FastFoodRestaurant
 
 var _bodies: Array[RID] = []
 var _shapes: Array[RID] = []
@@ -47,6 +48,7 @@ func _ready() -> void:
 	_instantiate_interior_lights()
 	_instantiate_labels()
 	_build_world_limits()
+	_instantiate_restaurant()
 	park = TestLevel.new()
 	park.name = "ParkourPark"
 	park.park_mode = true
@@ -366,6 +368,17 @@ func _instantiate_labels() -> void:
 		label.visibility_range_end = 90.0
 		label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(label)
+
+
+## Spiellogik des Fastfood-Restaurants (bewegliche Teile, Gäste, Job) an seinem Grundstück.
+func _instantiate_restaurant() -> void:
+	for b in plan.buildings:
+		if b["type"] == "fastfood":
+			restaurant = FastFoodRestaurant.new()
+			restaurant.name = "SonnenBurger"
+			add_child(restaurant)
+			restaurant.global_transform = FastFoodLayout.building_transform(float(b["y"]))
+			return
 
 
 func _build_world_limits() -> void:
