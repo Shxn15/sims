@@ -1,0 +1,305 @@
+class_name HUD
+extends CanvasLayer
+## Spieler-HUD: Leben & Ausdauer (oben links), Uhrzeit (oben rechts), Kontext-Hinweise,
+## Hilfe-Overlay (F1), Meldungen, Schadens-Vignette und Ohnmacht-Bildschirm.
+
+const VIGNETTE_SHADER := """
+shader_type canvas_item;
+uniform float intensity = 0.0;
+uniform vec4 tint : source_color = vec4(0.85, 0.08, 0.06, 1.0);
+void fragment() {
+	float d = length((UV - 0.5) * vec2(1.6, 1.0));
+	COLOR = vec4(tint.rgb, smoothstep(0.35, 1.05, d) * intensity);
+}
+"""
+
+var player: Player
+var cycle: DayNightCycle
+
+var root: Control
+var health_bar: StatBar
+var stamina_bar: StatBar
+var clock_label: Label
+var day_label: Label
+var clock_icon: ClockIcon
+var hint_box: PanelContainer
+var hint_row: HBoxContainer
+var help_panel: PanelContainer
+var fps_label: Label
+var toast_box: VBoxContainer
+var vignette: ColorRect
+var faint: ColorRect
+var faint_label: Label
+
+var _help_timer := 14.0
+var _vignette_amount := 0.0
+
+
+func _ready() -> void:
+	layer = 10
+	root = Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+	_build_vignette()
+	_build_status()
+	_build_clock()
+	_build_hint()
+	_build_help()
+	_build_misc()
+
+
+func setup(p: Player, c: DayNightCycle) -> void:
+	player = p
+	cycle = c
+	player.damaged.connect(_on_damaged)
+	player.died.connect(_on_died)
+	player.respawned.connect(_on_respawned)
+	player.hint_changed.connect(_on_hint)
+
+
+# --------------------------------------------------------------------------------------------
+
+func _build_vignette() -> void:
+	vignette = ColorRect.new()
+	vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mat := ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = VIGNETTE_SHADER
+	mat.shader = sh
+	vignette.material = mat
+	root.add_child(vignette)
+
+
+func _build_status() -> void:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UiStyle.panel(22, UiStyle.BG, 16))
+	panel.position = Vector2(28, 26)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(panel)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	panel.add_child(vb)
+	health_bar = StatBar.new()
+	health_bar.icon = StatBar.Icon.HEART
+	health_bar.color_full = Color(0.4, 0.86, 0.45)
+	health_bar.color_low = Color(0.96, 0.33, 0.3)
+	vb.add_child(health_bar)
+	stamina_bar = StatBar.new()
+	stamina_bar.icon = StatBar.Icon.BOLT
+	stamina_bar.color_full = Color(1.0, 0.8, 0.28)
+	stamina_bar.color_low = Color(1.0, 0.55, 0.25)
+	stamina_bar.custom_minimum_size = Vector2(330, 32)
+	vb.add_child(stamina_bar)
+
+
+func _build_clock() -> void:
+	var anchor := Control.new()
+	anchor.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(anchor)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UiStyle.panel(22, UiStyle.BG, 14))
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	anchor.add_child(panel)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 10)
+	panel.add_child(hb)
+	clock_icon = ClockIcon.new()
+	hb.add_child(clock_icon)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", -6)
+	hb.add_child(vb)
+	clock_label = UiStyle.label("09:00", 40, Game.font_black, UiStyle.TEXT)
+	vb.add_child(clock_label)
+	day_label = UiStyle.label("Tag 1 · Vormittag", 17, Game.font_semibold, UiStyle.TEXT_DIM)
+	vb.add_child(day_label)
+	panel.custom_minimum_size = Vector2(230, 0)
+	panel.position = Vector2(-258, 26)
+
+
+func _build_hint() -> void:
+	var anchor := Control.new()
+	anchor.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(anchor)
+	hint_box = PanelContainer.new()
+	hint_box.add_theme_stylebox_override("panel", UiStyle.panel(20, UiStyle.BG, 12))
+	hint_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint_box.visible = false
+	anchor.add_child(hint_box)
+	hint_row = HBoxContainer.new()
+	hint_row.add_theme_constant_override("separation", 8)
+	hint_box.add_child(hint_row)
+
+
+func _build_help() -> void:
+	help_panel = PanelContainer.new()
+	help_panel.add_theme_stylebox_override("panel", UiStyle.panel(22, UiStyle.BG, 18))
+	help_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	help_panel.position = Vector2(28, 150)
+	root.add_child(help_panel)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 8)
+	help_panel.add_child(vb)
+	vb.add_child(UiStyle.label("Steuerung", 22, Game.font_black))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 6)
+	vb.add_child(grid)
+	var rows := [
+		["W A S D", "Laufen"],
+		["Shift", "Sprinten (kostet Ausdauer)"],
+		["Leertaste", "Springen / Klettern"],
+		["C", "Ducken an/aus"],
+		["Linke Maus ziehen", "Kamera drehen"],
+		["Rechte Maus ziehen", "Kamera + Richtung drehen"],
+		["Beide Maustasten", "Vorwärts laufen"],
+		["Mausrad", "Zoom"],
+		["T", "Zeit +1 Stunde"],
+		["R", "Zurück zum Start"],
+		["F11", "Vollbild"],
+		["Esc", "Menü"],
+	]
+	for r in rows:
+		var key := UiStyle.label(r[0], 17, Game.font_black, Color(1.0, 0.86, 0.45))
+		grid.add_child(key)
+		grid.add_child(UiStyle.label(r[1], 17, Game.font_semibold, UiStyle.TEXT))
+	vb.add_child(UiStyle.label("F1 blendet diese Hilfe ein/aus", 14, Game.font_semibold, UiStyle.TEXT_DIM))
+
+
+func _build_misc() -> void:
+	var corner := UiStyle.label("F1 Hilfe  ·  Esc Menü", 16, Game.font_semibold, Color(1, 1, 1, 0.7), 4)
+	corner.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	corner.position = Vector2(30, -44)
+	root.add_child(corner)
+
+	fps_label = UiStyle.label("", 16, Game.font_bold, Color(1, 1, 1, 0.85), 4)
+	fps_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	fps_label.position = Vector2(-40, 12)
+	root.add_child(fps_label)
+
+	var toast_anchor := Control.new()
+	toast_anchor.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	toast_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(toast_anchor)
+	toast_box = VBoxContainer.new()
+	toast_box.add_theme_constant_override("separation", 8)
+	toast_box.alignment = BoxContainer.ALIGNMENT_BEGIN
+	toast_box.position = Vector2(-220, 40)
+	toast_box.custom_minimum_size = Vector2(440, 0)
+	toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast_anchor.add_child(toast_box)
+
+	faint = ColorRect.new()
+	faint.set_anchors_preset(Control.PRESET_FULL_RECT)
+	faint.color = Color(0.02, 0.02, 0.05, 0.0)
+	faint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(faint)
+	faint_label = UiStyle.label("Du bist ohnmächtig geworden …", 44, Game.font_black, UiStyle.TEXT, 8)
+	faint_label.set_anchors_preset(Control.PRESET_CENTER)
+	faint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	faint_label.position = Vector2(-360, -40)
+	faint_label.custom_minimum_size = Vector2(720, 0)
+	faint_label.modulate.a = 0.0
+	root.add_child(faint_label)
+
+
+# --------------------------------------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	if player:
+		health_bar.set_value(player.health / player.max_health)
+		health_bar.text = str(int(ceil(player.health)))
+		stamina_bar.set_value(player.stamina / player.max_stamina)
+		stamina_bar.warning = player.exhausted
+		stamina_bar.text = ""
+	if cycle:
+		clock_label.text = cycle.get_time_string()
+		day_label.text = "Tag %d · %s" % [cycle.day, cycle.get_daytime_name()]
+		if cycle.time_scale > 1.0:
+			day_label.text += "  (Zeitraffer)"
+		clock_icon.sun_altitude = cycle.sun_altitude
+	# Hilfe nach einigen Sekunden ausblenden
+	if _help_timer > 0.0:
+		_help_timer -= delta
+		if _help_timer <= 0.0:
+			var tw := create_tween()
+			tw.tween_property(help_panel, "modulate:a", 0.0, 0.8)
+			tw.tween_callback(func() -> void: help_panel.visible = false)
+	fps_label.visible = Game.show_fps
+	if Game.show_fps:
+		fps_label.text = "%d FPS" % Engine.get_frames_per_second()
+	_vignette_amount = move_toward(_vignette_amount, 0.0, delta * 1.2)
+	var low := 0.0
+	if player and player.state != Player.State.DEAD:
+		low = (1.0 - smoothstep(0.15, 0.35, player.health / player.max_health)) * (0.35 + 0.15 * sin(Time.get_ticks_msec() * 0.006))
+	(vignette.material as ShaderMaterial).set_shader_parameter("intensity", maxf(_vignette_amount, low))
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("toggle_help"):
+		_help_timer = 0.0
+		help_panel.visible = not help_panel.visible or help_panel.modulate.a < 0.99
+		help_panel.modulate.a = 1.0
+		get_viewport().set_input_as_handled()
+
+
+func toast(text: String, color := Color(1, 1, 1)) -> void:
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", UiStyle.panel(18, UiStyle.BG_SOLID, 12))
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := UiStyle.label(text, 22, Game.font_bold, color)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pc.add_child(l)
+	toast_box.add_child(pc)
+	pc.modulate.a = 0.0
+	var tw := pc.create_tween()
+	tw.tween_property(pc, "modulate:a", 1.0, 0.2)
+	tw.tween_interval(2.4)
+	tw.tween_property(pc, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(pc.queue_free)
+	while toast_box.get_child_count() > 3:
+		toast_box.get_child(0).queue_free()
+		break
+
+
+func _on_hint(text: String) -> void:
+	for c in hint_row.get_children():
+		c.queue_free()
+	hint_box.visible = text != ""
+	if text == "":
+		return
+	# "[Taste] Text" -> Tastenkappen + Text
+	var regex := RegEx.new()
+	regex.compile("\\[([^\\]]+)\\]\\s*([^\\[]*)")
+	for m in regex.search_all(text):
+		hint_row.add_child(UiStyle.key_cap(m.get_string(1), 18))
+		var desc := m.get_string(2).strip_edges()
+		if desc != "":
+			hint_row.add_child(UiStyle.label(desc + "   ", 20, Game.font_bold, UiStyle.TEXT))
+	await get_tree().process_frame
+	hint_box.reset_size()
+	hint_box.position = Vector2(-hint_box.size.x * 0.5, -150)
+
+
+func _on_damaged(amount: float, reason: String) -> void:
+	_vignette_amount = clampf(0.35 + amount / 60.0, 0.0, 0.9)
+	var msg := "Autsch! -%d Leben" % int(round(amount))
+	if reason == "Sturz":
+		msg = "Autsch, harter Sturz! -%d Leben" % int(round(amount))
+	toast(msg, Color(1.0, 0.75, 0.7))
+
+
+func _on_died() -> void:
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(faint, "color:a", 0.88, 1.2)
+	tw.tween_property(faint_label, "modulate:a", 1.0, 1.2).set_delay(0.4)
+
+
+func _on_respawned() -> void:
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(faint, "color:a", 0.0, 0.8)
+	tw.tween_property(faint_label, "modulate:a", 0.0, 0.5)

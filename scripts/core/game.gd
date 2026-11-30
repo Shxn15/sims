@@ -1,0 +1,134 @@
+extends Node
+## Globaler Spielzustand (Autoload "Game").
+## Hält die Charakterwahl, Grafikeinstellungen und gemeinsame Ressourcen (Schriften).
+
+signal quality_changed(level: int)
+
+enum Gender { MALE, FEMALE }
+enum Quality { LOW, MEDIUM, HIGH, ULTRA }
+
+const GAME_TITLE := "Projekt Leben"
+const GAME_VERSION := "v0.1"
+const QUALITY_NAMES: Array[String] = ["Niedrig", "Mittel", "Hoch", "Ultra"]
+const SETTINGS_PATH := "user://einstellungen.cfg"
+
+## Physik-Ebenen (siehe Projekteinstellungen > Layer Names).
+const LAYER_WORLD := 1      # Boden, Parcours – kletterbar
+const LAYER_PLAYER := 2
+const LAYER_PROPS := 4      # Bäume, Laternen – nicht kletterbar
+
+var selected_gender: int = Gender.MALE
+var quality: int = Quality.HIGH
+var show_fps := false
+var mouse_sensitivity := 1.0
+
+var font_regular: Font
+var font_semibold: FontVariation
+var font_bold: FontVariation
+var font_black: FontVariation
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	font_regular = load("res://assets/fonts/Nunito.ttf")
+	font_semibold = _make_weight(600)
+	font_bold = _make_weight(800)
+	font_black = _make_weight(950)
+	_load_settings()
+	apply_viewport_quality()
+
+
+func _make_weight(weight: int) -> FontVariation:
+	var fv := FontVariation.new()
+	fv.base_font = font_regular
+	# Achtung: In Godot 4.7 muss der numerische OpenType-Tag verwendet werden.
+	fv.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): weight}
+	return fv
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("toggle_fullscreen"):
+		toggle_fullscreen()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("toggle_fps"):
+		show_fps = not show_fps
+		get_viewport().set_input_as_handled()
+
+
+func is_fullscreen() -> bool:
+	var mode := DisplayServer.window_get_mode()
+	return mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+
+
+func toggle_fullscreen() -> void:
+	set_fullscreen(not is_fullscreen())
+
+
+func set_fullscreen(enabled: bool) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if enabled:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED)
+	_save_settings()
+
+
+func set_quality(level: int) -> void:
+	quality = clampi(level, Quality.LOW, Quality.ULTRA)
+	apply_viewport_quality()
+	quality_changed.emit(quality)
+	_save_settings()
+
+
+func cycle_quality() -> void:
+	set_quality((quality + 1) % QUALITY_NAMES.size())
+
+
+## Viewport-Einstellungen (Kantenglättung, Schattenauflösung) je nach Qualitätsstufe.
+## Die Environment-Effekte (SSAO, SSIL, ...) setzt die Welt selbst (DayNightCycle).
+func apply_viewport_quality() -> void:
+	var vp := get_viewport()
+	# Niedrig: 3D in 75 % Auflösung rendern und per FSR hochskalieren (spart viel Leistung)
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if quality == Quality.LOW else Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = 0.75 if quality == Quality.LOW else 1.0
+	match quality:
+		Quality.LOW:
+			vp.msaa_3d = Viewport.MSAA_DISABLED
+			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+			RenderingServer.directional_shadow_atlas_set_size(2048, true)
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+		Quality.MEDIUM:
+			vp.msaa_3d = Viewport.MSAA_2X
+			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+			RenderingServer.directional_shadow_atlas_set_size(4096, true)
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
+		Quality.HIGH:
+			vp.msaa_3d = Viewport.MSAA_4X
+			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+			RenderingServer.directional_shadow_atlas_set_size(4096, true)
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
+		Quality.ULTRA:
+			vp.msaa_3d = Viewport.MSAA_4X
+			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
+			RenderingServer.directional_shadow_atlas_set_size(8192, true)
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_ULTRA)
+
+
+func _load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) != OK:
+		return
+	quality = clampi(int(cfg.get_value("grafik", "qualitaet", quality)), 0, 3)
+	mouse_sensitivity = float(cfg.get_value("steuerung", "maus_empfindlichkeit", mouse_sensitivity))
+	var fullscreen: bool = cfg.get_value("grafik", "vollbild", true)
+	if not fullscreen and DisplayServer.get_name() != "headless":
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED)
+
+
+func _save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("grafik", "qualitaet", quality)
+	cfg.set_value("grafik", "vollbild", is_fullscreen())
+	cfg.set_value("steuerung", "maus_empfindlichkeit", mouse_sensitivity)
+	cfg.save(SETTINGS_PATH)

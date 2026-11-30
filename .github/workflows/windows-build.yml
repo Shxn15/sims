@@ -1,0 +1,84 @@
+name: Windows-Build
+
+# Baut bei jedem Push automatisch die Windows-.exe (Download unter "Actions" -> Lauf -> Artifacts).
+# Bei einem Versions-Tag (z.B. v0.2) wird zusätzlich ein GitHub-Release mit ZIP erstellt.
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: "4.7.2"
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Godot-Cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot-bin
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-windows
+
+      - name: Godot + Windows-Export-Templates laden
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          mkdir -p ~/godot-bin
+          curl -fsSL -o godot.zip "$BASE/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip -d ~/godot-bin
+          mv ~/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64 ~/godot-bin/godot
+          TPL=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p "$TPL"
+          curl -fsSL -o templates.tpz "$BASE/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q -j templates.tpz "templates/version.txt" "templates/windows_release_x86_64.exe" "templates/windows_debug_x86_64.exe" -d "$TPL"
+          rm -f templates.tpz godot.zip
+
+      - name: Projekt importieren
+        run: |
+          chmod +x ~/godot-bin/godot
+          ~/godot-bin/godot --headless --path . --import || true
+
+      - name: Spielmechanik-Tests (Mann + Frau)
+        run: |
+          ~/godot-bin/godot --headless --path . --fixed-fps 60 --quit-after 20000 res://tests/test_runner.tscn
+          ~/godot-bin/godot --headless --path . --fixed-fps 60 --quit-after 20000 res://tests/test_runner.tscn -- --female
+          ~/godot-bin/godot --headless --path . --fixed-fps 60 --quit-after 3000 res://tests/ui_flow_test.tscn
+
+      - name: Windows-Export
+        run: |
+          mkdir -p build/windows
+          ~/godot-bin/godot --headless --path . --export-release "Windows Desktop" build/windows/ProjektLeben.exe
+          test -f build/windows/ProjektLeben.exe
+          mkdir -p dist/ProjektLeben
+          cp build/windows/ProjektLeben.exe dist/ProjektLeben/
+          cp assets/fonts/Nunito-OFL.txt dist/ProjektLeben/LIZENZ-Schrift-Nunito.txt
+
+      - name: Artefakt hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProjektLeben-Windows
+          path: dist/ProjektLeben
+          retention-days: 30
+
+      - name: Release-ZIP (nur bei Tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          cd dist && zip -r -9 "ProjektLeben-${GITHUB_REF_NAME}-Windows.zip" ProjektLeben
+
+      - name: GitHub-Release (nur bei Tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/ProjektLeben-*-Windows.zip

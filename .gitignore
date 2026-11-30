@@ -1,0 +1,19 @@
+# Godot 4
+.godot/
+/android/
+*.translation
+export_credentials.cfg
+
+# Builds
+/build/
+*.exe
+*.pck
+*.zip
+!/releases/*.zip
+
+# Test output
+/tests/output/
+
+# OS
+.DS_Store
+Thumbs.db
