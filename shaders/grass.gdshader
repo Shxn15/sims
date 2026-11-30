@@ -1,7 +1,7 @@
 // Grashalme (MultiMesh): Farbverlauf Wurzel -> Spitze, Wind, weiche Beleuchtung.
 // UV.y: 1 = Wurzel, 0 = Spitze.
 shader_type spatial;
-render_mode cull_disabled, diffuse_burley, specular_disabled;
+render_mode cull_disabled, diffuse_burley, specular_disabled, world_vertex_coords;
 
 uniform vec3 root_color : source_color = vec3(0.24, 0.48, 0.17);
 uniform vec3 tip_color : source_color = vec3(0.62, 0.84, 0.36);
@@ -17,15 +17,13 @@ void vertex() {
 	float t = TIME;
 	float gust = sin(t * 0.7 + origin.x * 0.05 + origin.z * 0.04) * 0.5 + 0.5;
 	float sway = sin(t * 2.1 + origin.x * 0.6 + origin.z * 0.45) * (0.6 + gust * 0.6);
-	vec3 offset = vec3(sway, -abs(sway) * 0.25, sway * 0.4) * wind_strength * bend;
-	VERTEX += (inverse(MODEL_MATRIX) * vec4(offset, 0.0)).xyz;
+	VERTEX += vec3(sway, -abs(sway) * 0.25, sway * 0.4) * wind_strength * bend;
 	// Halme in der Ferne schrumpfen lassen (weiches Ausblenden statt Aufploppen)
-	float dist = length(origin - (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz);
+	float dist = length(origin - CAMERA_POSITION_WORLD);
 	float fade = 1.0 - smoothstep(fade_start, fade_end, dist);
-	VERTEX.y *= fade;
-	VERTEX.xz *= mix(0.4, 1.0, fade);
+	VERTEX = origin + (VERTEX - origin) * vec3(mix(0.4, 1.0, fade), fade, mix(0.4, 1.0, fade));
 	// Normale nach oben biegen -> weiches, gleichmäßiges Licht wie bei Cartoon-Gras
-	NORMAL = normalize(mix(NORMAL, (inverse(MODEL_MATRIX) * vec4(0.0, 1.0, 0.0, 0.0)).xyz, 0.75));
+	NORMAL = normalize(mix(NORMAL, vec3(0.0, 1.0, 0.0), 0.75));
 	tint = fract(sin(dot(origin.xz, vec2(12.9898, 78.233))) * 43758.5453);
 }
 

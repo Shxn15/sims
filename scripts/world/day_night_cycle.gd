@@ -70,7 +70,7 @@ func _build_environment() -> void:
 	var sky := Sky.new()
 	sky.sky_material = sky_material
 	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
-	sky.radiance_size = Sky.RADIANCE_SIZE_256
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
 
 	environment = Environment.new()
 	environment.background_mode = Environment.BG_SKY
@@ -102,8 +102,8 @@ func _build_environment() -> void:
 	# Luftperspektive: Ferne verblasst in die Himmelsfarbe
 	environment.fog_enabled = true
 	environment.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	environment.fog_density = 0.0011
-	environment.fog_aerial_perspective = 0.5
+	environment.fog_density = 0.0007
+	environment.fog_aerial_perspective = 0.4
 	environment.fog_sky_affect = 0.0
 	environment.fog_sun_scatter = 0.18
 	# Etwas kräftigere Cartoon-Farben
@@ -122,11 +122,11 @@ func _build_lights() -> void:
 	sun.name = "Sonne"
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_blend_splits = false
 	sun.shadow_bias = 0.03
 	sun.shadow_normal_bias = 1.2
 	sun.shadow_blur = 1.2
-	sun.light_angular_distance = 0.6
+	sun.light_angular_distance = 0.0
 	sun.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(sun)
 
@@ -145,25 +145,33 @@ func _build_lights() -> void:
 
 
 ## Grafik-Qualitätsstufe auf die Umgebungseffekte anwenden.
+## Teuerste Effekte: SSIL, weiche PCSS-Schatten, SDFGI -> nur noch auf "Ultra".
 func apply_quality(level: int) -> void:
 	if environment == null:
 		return
-	environment.ssao_enabled = level >= Game.Quality.MEDIUM
-	environment.ssil_enabled = level >= Game.Quality.HIGH
-	environment.sdfgi_enabled = level >= Game.Quality.ULTRA
+	environment.ssao_enabled = level >= Game.Quality.HIGH
+	environment.ssil_enabled = level >= Game.Quality.ULTRA
+	environment.sdfgi_enabled = false
+	environment.glow_enabled = level >= Game.Quality.MEDIUM
+	sun.directional_shadow_blend_splits = level >= Game.Quality.ULTRA
+	sun.light_angular_distance = 0.5 if level >= Game.Quality.ULTRA else 0.0
 	match level:
 		Game.Quality.LOW:
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-			sun.directional_shadow_max_distance = 60.0
+			sun.directional_shadow_max_distance = 55.0
+			moon.shadow_enabled = false
 		Game.Quality.MEDIUM:
-			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-			sun.directional_shadow_max_distance = 90.0
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			sun.directional_shadow_max_distance = 80.0
+			moon.shadow_enabled = false
 		Game.Quality.HIGH:
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-			sun.directional_shadow_max_distance = 120.0
+			sun.directional_shadow_max_distance = 110.0
+			moon.shadow_enabled = true
 		_:
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 			sun.directional_shadow_max_distance = 160.0
+			moon.shadow_enabled = true
 
 
 func register_lamp(lamp: Node) -> void:
@@ -240,8 +248,15 @@ func _sun_color(alt: float) -> Color:
 	return soft.lerp(noon, clampf((alt - 14.0) / 22.0, 0.0, 1.0))
 
 
+var _sky_timer := 0.0
+
+
 func _update(delta: float) -> void:
 	_cloud_time += delta
+	_sky_timer -= delta
+	var update_sky := _sky_timer <= 0.0 or delta == 0.0
+	if update_sky:
+		_sky_timer = 0.1
 	sun_direction = celestial_direction(time_of_day, declination_deg)
 	var moon_dir := celestial_direction(time_of_day + 12.4, -declination_deg * 0.6)
 	sun_altitude = rad_to_deg(asin(clampf(sun_direction.y, -1.0, 1.0)))
@@ -264,7 +279,13 @@ func _update(delta: float) -> void:
 	if moon.visible:
 		moon.basis = _light_basis(_above_horizon(moon_dir))
 
-	# Himmel
+	# Himmel (gedrosselt, s. o.)
+	if update_sky:
+		_update_sky_material(k, sun_col, moon_dir, moon_alt)
+	_update_environment(k, delta)
+
+
+func _update_sky_material(k: Dictionary, sun_col: Color, moon_dir: Vector3, moon_alt: float) -> void:
 	sky_material.set_shader_parameter("sun_direction", sun_direction)
 	sky_material.set_shader_parameter("moon_direction", moon_dir)
 	sky_material.set_shader_parameter("zenith_color", k["zenith"])
@@ -281,6 +302,8 @@ func _update(delta: float) -> void:
 	sky_material.set_shader_parameter("cloud_coverage", cloud_coverage)
 	sky_material.set_shader_parameter("cloud_time", _cloud_time)
 
+
+func _update_environment(k: Dictionary, delta: float) -> void:
 	# Umgebung
 	environment.ambient_light_color = k["amb"]
 	environment.ambient_light_energy = k["amb_e"]

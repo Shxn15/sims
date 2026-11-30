@@ -1,0 +1,441 @@
+class_name Car
+extends RigidBody3D
+## Fahrbares Auto mit eigener Raycast-Fahrphysik (Federung, Reifenkräfte, Gewichtsverlagerung).
+##
+## Steuerung (wenn ein Fahrer drin sitzt): W Gas, S Bremse/Rückwärts, A/D Lenken,
+## Leertaste Handbremse, H Hupe, L Licht.
+## Geparkte Autos sind eingefroren (kosten keine Rechenzeit) und werden aktiviert, sobald sich
+## das gefahrene Auto nähert – dann kann man sie anschieben.
+
+signal impact(strength: float)
+
+const WHEEL_FL := 0
+const WHEEL_FR := 1
+const WHEEL_RL := 2
+const WHEEL_RR := 3
+
+@export_group("Fahrwerk")
+@export var mount_height := 0.8          ## Höhe des Federbein-Ansatzes über dem Ursprung
+@export var ray_length := 0.88           ## max. Länge Ansatz -> Boden (Ruhe-Einfederung = 0,08 m)
+@export var spring_k := 35200.0
+@export var damper := 2900.0
+@export var anti_roll := 15000.0
+@export var tire_grip := 1.28            ## Reibwert seitlich
+@export var tire_grip_long := 1.32       ## Reibwert längs
+@export var slip_peak := 0.085           ## Schräglaufwinkel mit maximaler Seitenkraft (rad)
+
+@export_group("Antrieb")
+@export var max_torque := 262.0          ## Nm
+@export var final_drive := 3.6
+@export var gear_ratios: Array[float] = [3.3, 2.05, 1.45, 1.12, 0.9]
+@export var reverse_ratio := 3.2
+@export var top_speed := 46.0            ## m/s (~165 km/h)
+@export var reverse_top_speed := 9.0
+@export var brake_force := 12500.0       ## gesamt (N)
+@export var handbrake_grip := 0.42       ## Seitenhaftung hinten mit Handbremse
+@export var max_steer := 0.62            ## rad bei Schrittgeschwindigkeit
+@export var steer_speed := 3.2           ## rad/s
+
+const IDLE_RPM := 850.0
+const REDLINE := 6800.0
+
+var model: CarModel
+var audio: CarAudio
+var paint := Color(0.9, 0.35, 0.3)
+var driver: Node = null
+var is_home_car := false
+var engine_on := false
+var headlights := false
+
+# Eingaben (vom Fahrer gesetzt)
+var throttle_in := 0.0
+var brake_in := 0.0
+var steer_in := 0.0                      ## +1 = links
+var handbrake_in := false
+var horn_in := false
+
+# Zustand
+var gear := 1                            ## -1 = Rückwärts, 0 = Leerlauf, 1..5
+var rpm := IDLE_RPM
+var forward_speed := 0.0                 ## m/s, negativ = rückwärts
+var steer_angle := 0.0
+var slip_amount := 0.0
+var wheels_on_ground := 0
+var active := false
+
+var _comp: Array[float] = [0.0, 0.0, 0.0, 0.0]
+var _contact: Array[bool] = [false, false, false, false]
+var _spin: Array[float] = [0.0, 0.0, 0.0, 0.0]
+var _shift_timer := 0.0
+var _prev_velocity := Vector3.ZERO
+var _accel_local := Vector3.ZERO
+var _air_time := 0.0
+var _flip_timer := 0.0
+var _rest_timer := 0.0
+var _impact_cooldown := 0.0
+var _drive_force := 0.0
+var _brake_light := 0.0
+var _thr := 0.0                          ## wirksames Gas (je nach Gang aus W oder S)
+var _brk := 0.0                          ## wirksame Bremse
+var _ray_query: PhysicsRayQueryParameters3D
+
+
+func _init() -> void:
+	mass = 1150.0
+	gravity_scale = 1.0
+	can_sleep = false
+	continuous_cd = true
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = Vector3(0.0, 0.46, 0.05)
+	inertia = Vector3(1750.0, 2100.0, 520.0)
+	# REPLACE: sonst addiert Godot die Standard-Dämpfung (0,1) -> spürbare "Bremse" bei Tempo
+	angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	angular_damp = 0.4
+	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	linear_damp = 0.0
+	collision_layer = Game.LAYER_VEHICLE
+	collision_mask = Game.LAYER_WORLD | Game.LAYER_PROPS | Game.LAYER_VEHICLE
+	contact_monitor = true
+	max_contacts_reported = 4
+	freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+	freeze = true
+	physics_material_override = PhysicsMaterial.new()
+	physics_material_override.friction = 0.45
+	physics_material_override.bounce = 0.05
+
+
+func _ready() -> void:
+	add_to_group("cars")
+	model = CarModel.new()
+	model.name = "Model"
+	add_child(model)
+	model.build(paint)
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(1.74, 0.62, 3.9)
+	var col := CollisionShape3D.new()
+	col.shape = shape
+	col.position = Vector3(0.0, 0.68, 0.0)
+	add_child(col)
+	var cabin := BoxShape3D.new()
+	cabin.size = Vector3(1.46, 0.66, 1.62)
+	var col2 := CollisionShape3D.new()
+	col2.shape = cabin
+	col2.position = Vector3(0.0, 1.3, 0.28)
+	add_child(col2)
+	_ray_query = PhysicsRayQueryParameters3D.new()
+	_ray_query.collision_mask = Game.LAYER_WORLD | Game.LAYER_PROPS
+	_ray_query.exclude = [get_rid()]
+
+
+## Parkendes Auto einfrieren / für die Physik aktivieren.
+func set_active(on: bool) -> void:
+	if on == active:
+		return
+	active = on
+	freeze = not on
+	if on:
+		_rest_timer = 0.0
+		reset_physics_interpolation()
+
+
+func has_driver() -> bool:
+	return driver != null
+
+
+func set_engine(on: bool) -> void:
+	engine_on = on
+	if on and audio == null:
+		audio = CarAudio.new()
+		audio.name = "Audio"
+		add_child(audio)
+	if audio:
+		audio.set_running(on)
+	if not on:
+		throttle_in = 0.0
+		horn_in = false
+		if audio:
+			audio.set_horn(false)
+
+
+func speed_kmh() -> float:
+	return absf(forward_speed) * 3.6
+
+
+func gear_name() -> String:
+	if gear < 0:
+		return "R"
+	if gear == 0:
+		return "N"
+	return str(gear)
+
+
+## Lokale Fahrerposition zum Einsteigen (außerhalb der Fahrertür) in Weltkoordinaten.
+func stand_point() -> Vector3:
+	return global_transform * CarModel.STAND_POINT
+
+
+func stand_point_right() -> Vector3:
+	return global_transform * Vector3(-CarModel.STAND_POINT.x, 0.0, CarModel.STAND_POINT.z)
+
+
+# ============================================================================================
+# Physik
+# ============================================================================================
+
+func _physics_process(delta: float) -> void:
+	_impact_cooldown = maxf(_impact_cooldown - delta, 0.0)
+	if driver == null and active:
+		throttle_in = 0.0
+		brake_in = 0.0
+		handbrake_in = absf(forward_speed) < 1.0
+	if not active:
+		return
+	_update_steering(delta)
+	_update_gearbox(delta)
+	# Beschleunigung im Autosystem für das Nachschwingen der Karosserie
+	var acc := (linear_velocity - _prev_velocity) / maxf(delta, 1e-4)
+	_prev_velocity = linear_velocity
+	var inv := global_transform.basis.inverse()
+	_accel_local = _accel_local.lerp(inv * acc, 1.0 - exp(-12.0 * delta))
+	if model:
+		var lights := 1.0 if headlights else 0.0
+		_brake_light = move_toward(_brake_light, 1.0 if _brk > 0.1 else 0.0, delta * 10.0)
+		model.set_lights(lights, _brake_light, 1.0 if gear < 0 and driver != null else 0.0)
+	if audio:
+		audio.update_sound(rpm, _thr, absf(forward_speed), slip_amount, delta)
+		audio.set_horn(horn_in)
+	# Ruhe -> wieder einfrieren (nur ohne Fahrer)
+	if driver == null:
+		if linear_velocity.length() < 0.15 and angular_velocity.length() < 0.15 and wheels_on_ground >= 3:
+			_rest_timer += delta
+		else:
+			_rest_timer = 0.0
+
+
+func _process(delta: float) -> void:
+	if model == null:
+		return
+	# Karosserie-Schwenk und Räder (visuell, pro Bild)
+	model.update_sway(-_accel_local.x if active else 0.0, _accel_local.z if active else 0.0, steer_in * minf(absf(forward_speed) / 8.0, 1.0), delta)
+	model.steer_visual = steer_angle
+	model.update_parts(delta)
+
+
+func rest_time() -> float:
+	return _rest_timer
+
+
+func _update_steering(delta: float) -> void:
+	var spd := absf(forward_speed)
+	var limit := max_steer * lerpf(1.0, 0.28, clampf(spd / 38.0, 0.0, 1.0))
+	var target := clampf(steer_in, -1.0, 1.0) * limit
+	var rate := steer_speed * (1.6 if absf(target) < absf(steer_angle) else 1.0)
+	steer_angle = move_toward(steer_angle, target, rate * delta)
+
+
+func _update_gearbox(delta: float) -> void:
+	_shift_timer = maxf(_shift_timer - delta, 0.0)
+	# Rückwärtsgang: S im Stand, zurück in den 1. Gang mit W im Stand
+	if driver != null:
+		if gear >= 1 and brake_in > 0.5 and throttle_in < 0.1 and forward_speed < 0.5:
+			gear = -1
+		elif gear == -1 and throttle_in > 0.5 and brake_in < 0.1 and forward_speed > -0.5:
+			gear = 1
+		if gear == -1:
+			_thr = brake_in
+			_brk = throttle_in
+		else:
+			_thr = throttle_in
+			_brk = brake_in
+	else:
+		_thr = 0.0
+		_brk = 1.0 if active else 0.0
+	var wheel_rpm := absf(forward_speed) / CarModel.WHEEL_R * 60.0 / TAU
+	if gear >= 1:
+		var ratio := gear_ratios[gear - 1] * final_drive
+		var engine_rpm := wheel_rpm * ratio
+		# Anfahren: Kupplung schleift -> Drehzahl folgt dem Gaspedal
+		var launch := IDLE_RPM + _thr * 2600.0
+		rpm = lerpf(rpm, maxf(engine_rpm, launch if gear == 1 else IDLE_RPM), 1.0 - exp(-14.0 * delta))
+		if _shift_timer <= 0.0:
+			if engine_rpm > 5900.0 and gear < gear_ratios.size():
+				gear += 1
+				_shift_timer = 0.28
+			elif engine_rpm < 2300.0 and gear > 1:
+				gear -= 1
+				_shift_timer = 0.18
+	elif gear == -1:
+		var engine_rpm2 := wheel_rpm * reverse_ratio * final_drive
+		rpm = lerpf(rpm, maxf(engine_rpm2, IDLE_RPM + _thr * 2000.0), 1.0 - exp(-12.0 * delta))
+	else:
+		rpm = lerpf(rpm, IDLE_RPM + _thr * 4500.0, 1.0 - exp(-6.0 * delta))
+	if not engine_on:
+		rpm = lerpf(rpm, 0.0, 1.0 - exp(-3.0 * delta))
+	rpm = clampf(rpm, 0.0, REDLINE)
+
+
+func _torque_curve(r: float) -> float:
+	var x := clampf(r / REDLINE, 0.0, 1.0)
+	return max_torque * (0.62 + 0.38 * sin(clampf(x * 1.25, 0.0, 1.0) * PI * 0.92))
+
+
+func _engine_force() -> float:
+	if not engine_on or _shift_timer > 0.0:
+		return 0.0
+	var ratio := 0.0
+	var limit := top_speed
+	if gear >= 1:
+		ratio = gear_ratios[gear - 1] * final_drive
+	elif gear == -1:
+		ratio = -reverse_ratio * final_drive
+		limit = reverse_top_speed
+	else:
+		return 0.0
+	var f := _torque_curve(rpm) * ratio * 0.9 / CarModel.WHEEL_R * _thr
+	var spd := absf(forward_speed)
+	f *= 1.0 - smoothstep(limit - 4.0, limit, spd)
+	if rpm >= REDLINE - 50.0:
+		f *= 0.2
+	return f
+
+
+func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	var dt := state.step
+	var xf := state.transform
+	var up := xf.basis.y
+	var fwd := -xf.basis.z
+	var vel := state.linear_velocity
+	forward_speed = vel.dot(fwd)
+	var space := state.get_space_state()
+	_drive_force = _engine_force()
+	var mass_share := mass * 0.25
+	# 1) Federung: Einfederung aller Räder bestimmen
+	var hits: Array = [null, null, null, null]
+	wheels_on_ground = 0
+	for i in range(4):
+		var mount := xf * (CarModel.WHEELS[i] + Vector3(0.0, mount_height, 0.0))
+		_ray_query.from = mount
+		_ray_query.to = mount - up * ray_length
+		var hit := space.intersect_ray(_ray_query)
+		var comp := 0.0
+		if not hit.is_empty():
+			comp = ray_length - mount.distance_to(hit["position"])
+			hits[i] = hit
+			wheels_on_ground += 1
+		var comp_vel := (comp - _comp[i]) / dt
+		_comp[i] = comp
+		_contact[i] = not hit.is_empty()
+		hits[i] = [hit, comp_vel] if not hit.is_empty() else null
+	var arb_f := (_comp[WHEEL_FL] - _comp[WHEEL_FR]) * anti_roll
+	var arb_r := (_comp[WHEEL_RL] - _comp[WHEEL_RR]) * anti_roll
+	var slip_total := 0.0
+	var steer_basis := Basis(up, steer_angle)
+	for i in range(4):
+		if hits[i] == null:
+			continue
+		var hit: Dictionary = hits[i][0]
+		var comp_vel: float = hits[i][1]
+		var n: Vector3 = hit["normal"]
+		var p: Vector3 = hit["position"]
+		var spring := _comp[i] * spring_k + clampf(comp_vel, -3.0, 3.0) * damper
+		match i:
+			WHEEL_FL:
+				spring += arb_f
+			WHEEL_FR:
+				spring -= arb_f
+			WHEEL_RL:
+				spring += arb_r
+			WHEEL_RR:
+				spring -= arb_r
+		spring = maxf(spring, 0.0)
+		var load := spring
+		var offset := p - xf.origin
+		var v := state.get_velocity_at_local_position(offset)
+		var wf := steer_basis * fwd if i < 2 else fwd
+		wf = (wf - n * wf.dot(n)).normalized()
+		var ws := wf.cross(n).normalized()
+		var v_long := v.dot(wf)
+		var v_lat := v.dot(ws)
+		var rear := i >= 2
+		# Seitenkraft (Schräglaufwinkel)
+		var grip := tire_grip * (handbrake_grip if (rear and handbrake_in) else 1.0)
+		var f_lat := 0.0
+		if absf(v_long) < 1.5:
+			f_lat = clampf(-v_lat * mass_share / dt * 0.6, -grip * load, grip * load)
+		else:
+			var slip_angle := atan2(v_lat, absf(v_long))
+			f_lat = -grip * load * clampf(slip_angle / slip_peak, -1.0, 1.0)
+			if absf(slip_angle) > slip_peak * 1.6:
+				f_lat *= 0.88
+				slip_total += clampf((absf(slip_angle) - slip_peak * 1.6) * 3.0, 0.0, 1.0) * clampf(absf(v_long) / 8.0, 0.0, 1.0)
+		# Längskraft: Antrieb (Hinterräder), Bremse, Rollwiderstand, Motorbremse
+		var f_long := 0.0
+		if rear:
+			f_long += _drive_force * 0.5
+			if _thr < 0.05 and gear != 0 and engine_on:
+				f_long -= signf(v_long) * minf(180.0 + rpm * 0.04, absf(v_long) * mass_share / dt)
+		var brake_share := 0.3 if i < 2 else 0.2
+		var brake := _brk * brake_force * brake_share
+		if rear and handbrake_in:
+			brake = maxf(brake, tire_grip_long * load * 0.75)
+		if brake > 0.0:
+			var stop_force := absf(v_long) * mass_share / dt
+			f_long -= signf(v_long) * minf(brake, stop_force)
+		if absf(v_long) > 0.1:
+			f_long -= signf(v_long) * load * 0.013
+		# Reibungskreis (ABS-artig begrenzt)
+		var limit := tire_grip_long * load
+		var total := Vector2(f_long, f_lat)
+		if total.length() > limit:
+			if rear and handbrake_in or absf(f_long) > limit * 0.98:
+				slip_total += clampf(absf(v_long) / 10.0, 0.0, 1.0) * 0.8
+			total = total.normalized() * limit
+		var force := up * spring + wf * total.x + ws * total.y
+		state.apply_force(force, offset)
+		if not (rear and handbrake_in and absf(v_long) > 1.0):
+			_spin[i] += v_long / CarModel.WHEEL_R * dt
+	# Luftwiderstand + Abtrieb
+	var spd := vel.length()
+	state.apply_central_force(-vel * spd * 0.42 - up * spd * spd * 0.35)
+	slip_amount = clampf(slip_total, 0.0, 1.0) if wheels_on_ground > 0 else 0.0
+	# In der Luft: sanft ausrichten, damit Sprünge nicht im Überschlag enden
+	if wheels_on_ground == 0:
+		_air_time += dt
+		if _air_time > 0.25:
+			var axis := up.cross(Vector3.UP)
+			state.apply_torque(axis * 2600.0 - state.angular_velocity * 350.0)
+	else:
+		_air_time = 0.0
+	# Aufprall erkennen (für Sound/Kamera)
+	if _impact_cooldown <= 0.0:
+		var strongest := 0.0
+		for c in range(state.get_contact_count()):
+			strongest = maxf(strongest, state.get_contact_impulse(c).length())
+		if strongest > 2600.0:
+			_impact_cooldown = 0.45
+			impact.emit.call_deferred(strongest)
+	# Auf dem Dach? -> nach kurzer Zeit automatisch aufrichten
+	if up.y < 0.25 and spd < 2.0:
+		_flip_timer += dt
+		if _flip_timer > 1.6:
+			_flip_timer = 0.0
+			var yaw := atan2(-fwd.x, -fwd.z)
+			state.transform = Transform3D(Basis(Vector3.UP, yaw), xf.origin + Vector3(0, 1.2, 0))
+			state.linear_velocity = Vector3.ZERO
+			state.angular_velocity = Vector3.ZERO
+	else:
+		_flip_timer = 0.0
+	for i in range(4):
+		if model:
+			var dist := ray_length - _comp[i] if _contact[i] else ray_length - 0.02
+			model.wheel_heights[i] = clampf(mount_height - dist + CarModel.WHEEL_R, CarModel.WHEEL_R - 0.25, CarModel.WHEEL_R + 0.2)
+			model.wheel_spin[i] = fmod(_spin[i], TAU)
+
+
+## Setzt das Auto aufrecht an eine Stelle (z. B. nach dem Spawnen).
+func place(pos: Vector3, yaw: float) -> void:
+	global_transform = Transform3D(Basis(Vector3.UP, yaw), pos)
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	_prev_velocity = Vector3.ZERO
+	reset_physics_interpolation()

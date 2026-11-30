@@ -9,7 +9,12 @@ signal respawned
 signal landed(impact_speed: float)
 signal hint_changed(text: String)
 
-enum State { NORMAL, JUMP_GRAB, HANG, CLIMB_UP, MANTLE, DEAD }
+enum State { NORMAL, JUMP_GRAB, HANG, CLIMB_UP, MANTLE, DEAD, VEHICLE }
+## Phasen im Auto: hingehen, Tür auf, einsteigen, Tür zu, fahren, Tür auf, aussteigen, Tür zu
+enum VPhase { NONE, APPROACH, OPEN, GET_IN, CLOSE, DRIVE, EXIT_OPEN, GET_OUT, EXIT_CLOSE }
+
+signal vehicle_entered(car: Car)
+signal vehicle_exited(car: Car)
 
 @export_group("Bewegung")
 @export var walk_speed := 2.7
@@ -32,9 +37,9 @@ enum State { NORMAL, JUMP_GRAB, HANG, CLIMB_UP, MANTLE, DEAD }
 @export_group("Ausdauer & Leben")
 @export var max_stamina := 100.0
 @export var sprint_cost := 20.0
-@export var stamina_regen := 17.0
-@export var stamina_regen_delay := 0.9
-@export var exhausted_threshold := 30.0
+@export var stamina_regen := 34.0
+@export var stamina_regen_delay := 0.45
+@export var exhausted_threshold := 25.0
 @export var max_health := 100.0
 @export var health_regen := 2.5
 @export var health_regen_delay := 6.0
@@ -90,10 +95,23 @@ var _grip := [Vector3.ZERO, Vector3.ZERO]
 var _grip_moving := [-1.0, -1.0]
 var _grip_from := [Vector3.ZERO, Vector3.ZERO]
 
+# Auto
+var vehicle: Car
+var vphase: int = VPhase.NONE
+var _vt := 0.0
+var _v_from := Vector3.ZERO
+var _v_yaw_from := 0.0
+var _v_dur := 0.4
+var _v_local_from := Transform3D()
+var _v_local_to := Transform3D()
+var _v_exit_point := Vector3.ZERO
+var _v_engine_timer := -1.0
+var _interact_timer := 0.0
+
 
 func _ready() -> void:
 	collision_layer = Game.LAYER_PLAYER
-	collision_mask = Game.LAYER_WORLD | Game.LAYER_PROPS
+	collision_mask = Game.LAYER_WORLD | Game.LAYER_PROPS | Game.LAYER_VEHICLE | Game.LAYER_ROOF
 	floor_max_angle = deg_to_rad(46.0)
 	floor_snap_length = 0.45
 	floor_constant_speed = true
@@ -139,12 +157,17 @@ func _physics_process(delta: float) -> void:
 			_physics_mantle(delta)
 		State.DEAD:
 			_physics_dead(delta)
+		State.VEHICLE:
+			_physics_vehicle(delta)
+	_interact_timer = maxf(_interact_timer - delta, 0.0)
+	if state == State.NORMAL and is_grounded():
+		_check_interactions()
 	_update_stamina(delta)
 	_update_health(delta)
 	_update_grips(delta)
 	_update_model(delta)
 	_update_hint(delta)
-	if global_position.y < -40.0 and state != State.DEAD:
+	if global_position.y < -40.0 and state != State.DEAD and state != State.VEHICLE:
 		respawn()
 
 
@@ -707,6 +730,8 @@ func respawn() -> void:
 
 
 func teleport(pos: Vector3, yaw: float) -> void:
+	if state == State.VEHICLE:
+		_leave_vehicle_now()
 	state = State.NORMAL
 	velocity = Vector3.ZERO
 	crouching = false
@@ -726,6 +751,9 @@ func teleport(pos: Vector3, yaw: float) -> void:
 # ============================================================================================
 
 func _update_model(delta: float) -> void:
+	if state == State.VEHICLE:
+		_update_model_vehicle(delta)
+		return
 	_step_offset = lerpf(_step_offset, 0.0, 1.0 - exp(-14.0 * delta))
 	model.position.y = _step_offset
 	model.rotation.y = facing_yaw
@@ -769,11 +797,21 @@ func _update_hint(delta: float) -> void:
 	match state:
 		State.HANG:
 			text = "[W] Hochziehen    [A] [D] Hangeln    [S] Loslassen"
+		State.VEHICLE:
+			if vphase == VPhase.DRIVE:
+				text = "[F] Aussteigen    [Leertaste] Handbremse    [H] Hupe    [L] Licht"
 		State.NORMAL:
 			if is_grounded():
-				var ledge := find_ledge(global_position, facing_vector(), 0.45, model.hang_reach + 0.85)
-				if not ledge.is_empty():
-					text = "[Leertaste] Klettern"
+				var car := nearest_car()
+				var door := nearest_door() if car == null else null
+				if car != null:
+					text = "[F] Einsteigen"
+				elif door != null:
+					text = "[E] Tür schließen" if door.is_open else "[E] Tür öffnen"
+				else:
+					var ledge := find_ledge(global_position, facing_vector(), 0.45, model.hang_reach + 0.85)
+					if not ledge.is_empty():
+						text = "[Leertaste] Klettern"
 		State.DEAD:
 			text = ""
 	if text != hint:
@@ -795,3 +833,313 @@ func get_camera_pivot_height() -> float:
 
 func get_state_name() -> String:
 	return State.keys()[state]
+
+
+# ============================================================================================
+# Türen & Autos
+# ============================================================================================
+
+func nearest_door(max_dist := 1.9) -> Door:
+	var best: Door = null
+	var best_d := max_dist
+	var chest := global_position + Vector3.UP * 1.0
+	for n in get_tree().get_nodes_in_group("doors"):
+		var d := n as Door
+		var c := d.opening_center()
+		var dist := chest.distance_to(c)
+		if dist >= best_d:
+			continue
+		var to := c - global_position
+		to.y = 0.0
+		if to.length() > 0.35 and to.normalized().dot(facing_vector()) < -0.1:
+			continue
+		best_d = dist
+		best = d
+	return best
+
+
+func nearest_car(max_dist := 2.6) -> Car:
+	var best: Car = null
+	var best_d := max_dist
+	for n in get_tree().get_nodes_in_group("cars"):
+		var c := n as Car
+		if c.has_driver() or absf(c.forward_speed) > 2.0:
+			continue
+		var d1 := global_position.distance_to(c.stand_point())
+		var local := c.global_transform.affine_inverse() * global_position
+		# Abstand zur Karosserie (Rechteck um das Auto)
+		var dx := maxf(absf(local.x) - 0.95, 0.0)
+		var dz := maxf(absf(local.z) - 2.05, 0.0)
+		var d2 := Vector2(dx, dz).length() + 0.6
+		var d := minf(d1, d2)
+		if d < best_d and absf(local.y) < 1.5:
+			best_d = d
+			best = c
+	return best
+
+
+func _check_interactions() -> void:
+	if _interact_timer > 0.0:
+		return
+	if Input.is_action_just_pressed("vehicle_enter"):
+		var car := nearest_car()
+		if car != null:
+			enter_vehicle(car)
+			_interact_timer = 0.3
+			return
+	if Input.is_action_just_pressed("interact"):
+		var door := nearest_door()
+		if door != null:
+			door.toggle()
+			_interact_timer = 0.25
+
+
+func enter_vehicle(car: Car) -> void:
+	vehicle = car
+	car.driver = self
+	state = State.VEHICLE
+	vphase = VPhase.APPROACH
+	_vt = 0.0
+	_v_from = global_position
+	_v_yaw_from = facing_yaw
+	var target := car.stand_point()
+	_v_dur = clampf(_v_from.distance_to(target) / 2.4, 0.15, 0.7)
+	velocity = Vector3.ZERO
+	sprinting = false
+	crouching = false
+	_want_crouch = false
+	_apply_capsule()
+	_collider.disabled = true
+	vehicle_entered.emit(car)
+
+
+func _car_side_yaw() -> float:
+	# Blick zur Fahrerseite des Autos (lokale +X-Richtung)
+	var dir := vehicle.global_transform.basis.x
+	return atan2(-dir.x, -dir.z)
+
+
+func _physics_vehicle(delta: float) -> void:
+	var car := vehicle
+	if car == null or not is_instance_valid(car):
+		_leave_vehicle_now()
+		return
+	_vt += delta
+	var cm := car.model
+	match vphase:
+		VPhase.APPROACH:
+			var t := clampf(_vt / _v_dur, 0.0, 1.0)
+			var target := car.stand_point()
+			global_position = _v_from.lerp(target, smoothstep(0.0, 1.0, t))
+			_turn_towards(_car_side_yaw(), 12.0, delta)
+			if t >= 1.0:
+				_next_vphase(VPhase.OPEN)
+				Game.play_sfx("car_door_open", cm.door_handle(), -2.0)
+		VPhase.OPEN:
+			var t := clampf(_vt / 0.42, 0.0, 1.0)
+			cm.door_angle = t
+			global_position = car.stand_point()
+			_turn_towards(_car_side_yaw(), 14.0, delta)
+			if t >= 1.0:
+				_begin_get_in()
+		VPhase.GET_IN:
+			global_position = car.global_position
+			if _vt >= 0.85:
+				_next_vphase(VPhase.CLOSE)
+				Game.play_sfx("engine_start", car.global_position, -3.0)
+				_v_engine_timer = 0.85
+		VPhase.CLOSE:
+			global_position = car.global_position
+			var t := clampf(_vt / 0.38, 0.0, 1.0)
+			cm.door_angle = 1.0 - t
+			if t >= 1.0:
+				Game.play_sfx("car_door_close", cm.door_handle(), 0.0)
+				_next_vphase(VPhase.DRIVE)
+				car.set_active(true)
+		VPhase.DRIVE:
+			global_position = car.global_position
+			car.throttle_in = Input.get_action_strength("move_forward")
+			car.brake_in = Input.get_action_strength("move_back")
+			car.steer_in = Input.get_axis("move_right", "move_left")
+			car.handbrake_in = Input.is_action_pressed("handbrake")
+			car.horn_in = Input.is_action_pressed("horn")
+			if Input.is_action_just_pressed("headlights"):
+				car.headlights = not car.headlights
+			if Input.is_action_just_pressed("vehicle_enter") and _vt > 0.3:
+				_request_exit()
+			if _v_exit_point != Vector3.ZERO:
+				# langsam werden, dann aussteigen
+				car.throttle_in = 0.0
+				car.brake_in = 1.0 if car.forward_speed > 0.3 else 0.0
+				car.handbrake_in = absf(car.forward_speed) < 3.0
+				if absf(car.forward_speed) < 1.2:
+					_next_vphase(VPhase.EXIT_OPEN)
+					car.horn_in = false
+					Game.play_sfx("car_door_open", cm.door_handle(), -2.0)
+		VPhase.EXIT_OPEN:
+			global_position = car.global_position
+			car.throttle_in = 0.0
+			car.brake_in = 0.0
+			car.handbrake_in = true
+			var t := clampf(_vt / 0.38, 0.0, 1.0)
+			cm.door_angle = t
+			if t >= 1.0:
+				_begin_get_out()
+		VPhase.GET_OUT:
+			global_position = car.global_position
+			if _vt >= 0.8:
+				_finish_exit()
+		VPhase.EXIT_CLOSE:
+			var t := clampf(_vt / 0.36, 0.0, 1.0)
+			cm.door_angle = 1.0 - t
+			if t >= 1.0:
+				Game.play_sfx("car_door_close", cm.door_handle(), 0.0)
+				vehicle = null
+				vphase = VPhase.NONE
+				state = State.NORMAL
+				_regrab_timer = 0.3
+	if _v_engine_timer > 0.0:
+		_v_engine_timer -= delta
+		if _v_engine_timer <= 0.0 and vehicle != null:
+			vehicle.set_engine(true)
+	velocity = Vector3.ZERO
+
+
+func _next_vphase(p: int) -> void:
+	vphase = p
+	_vt = 0.0
+
+
+## Modell in das Auto umhängen und den Weg zum Sitz vorbereiten.
+func _begin_get_in() -> void:
+	var cm := vehicle.model
+	model.reparent(cm.seat, true)
+	_v_local_from = model.transform
+	_v_local_to = Transform3D(Basis(), Vector3(0.0, -float(model.dims["hips_y"]), 0.0))
+	_next_vphase(VPhase.GET_IN)
+
+
+func _request_exit() -> void:
+	var car := vehicle
+	var candidates := [car.stand_point(), car.stand_point_right(),
+		car.global_transform * Vector3(0.0, 0.0, 3.2), car.global_transform * Vector3(0.0, 0.0, -3.3)]
+	for p in candidates:
+		var pos: Vector3 = p
+		var ground := _ground_height_below(pos + Vector3.UP * 1.5, 4.0)
+		if ground > -INF:
+			pos.y = ground
+		if _capsule_free(pos, model.stand_height):
+			_v_exit_point = pos
+			return
+	_v_exit_point = car.global_position + Vector3.UP * 2.4
+
+
+func _begin_get_out() -> void:
+	var cm := vehicle.model
+	_v_local_from = model.transform
+	var seat_xf := cm.seat.global_transform
+	var stand_local := seat_xf.affine_inverse() * vehicle.stand_point()
+	var yaw_out := PI * 0.5
+	_v_local_to = Transform3D(Basis(Vector3.UP, yaw_out), stand_local)
+	_next_vphase(VPhase.GET_OUT)
+
+
+func _finish_exit() -> void:
+	var car := vehicle
+	model.reparent(self, false)
+	model.transform = Transform3D()
+	var exit := _v_exit_point
+	_v_exit_point = Vector3.ZERO
+	global_position = exit
+	var away := -car.global_transform.basis.x
+	facing_yaw = atan2(-away.x, -away.z)
+	reset_physics_interpolation()
+	model.reset_secondary()
+	_collider.disabled = false
+	car.set_engine(false)
+	car.driver = null
+	car.throttle_in = 0.0
+	car.brake_in = 0.0
+	car.steer_in = 0.0
+	car.horn_in = false
+	if camera_rig:
+		camera_rig.snap_behind(facing_yaw)
+	vehicle_exited.emit(car)
+	_next_vphase(VPhase.EXIT_CLOSE)
+
+
+## Sofort aussteigen (z. B. beim Zurücksetzen mit R).
+func _leave_vehicle_now() -> void:
+	if vehicle and is_instance_valid(vehicle):
+		vehicle.model.door_angle = 0.0
+		vehicle.set_engine(false)
+		vehicle.driver = null
+		vehicle_exited.emit(vehicle)
+	if model.get_parent() != self:
+		model.reparent(self, false)
+	model.transform = Transform3D()
+	_collider.disabled = false
+	_v_exit_point = Vector3.ZERO
+	vehicle = null
+	vphase = VPhase.NONE
+	state = State.NORMAL
+
+
+func is_driving() -> bool:
+	return state == State.VEHICLE and vehicle != null and vphase >= VPhase.GET_IN and vphase <= VPhase.GET_OUT
+
+
+func _update_model_vehicle(delta: float) -> void:
+	var cm: CarModel = vehicle.model if vehicle else null
+	model.speed = 0.0
+	model.on_floor = true
+	model.vertical_speed = 0.0
+	model.turn_rate = 0.0
+	model.crouch_target = 0.0
+	model.exhaustion = 1.0 - stamina / max_stamina
+	match vphase:
+		VPhase.APPROACH:
+			model.position = Vector3.ZERO
+			model.rotation.y = facing_yaw
+			model.mode = CharacterModel.Mode.LOCOMOTION
+			model.speed = 2.0 if _vt < _v_dur else 0.0
+			model.ik_target_weight = 0.0
+		VPhase.OPEN:
+			model.position = Vector3.ZERO
+			model.rotation.y = facing_yaw
+			model.mode = CharacterModel.Mode.LOCOMOTION
+			if cm:
+				model.hand_target_r = cm.door_handle()
+				model.hand_target_l = cm.door_handle()
+			model.ik_target_weight = 0.0
+		VPhase.GET_IN, VPhase.GET_OUT:
+			var t := clampf(_vt / 0.85 if vphase == VPhase.GET_IN else _vt / 0.8, 0.0, 1.0)
+			var e := smoothstep(0.0, 1.0, t)
+			var from := _v_local_from
+			var to := _v_local_to
+			var pos := from.origin.lerp(to.origin, e)
+			# kleiner Bogen nach oben beim Ein-/Aussteigen
+			pos.y += sin(t * PI) * 0.12
+			model.transform = Transform3D(from.basis.slerp(to.basis, smoothstep(0.1, 0.9, t)), pos)
+			model.mode = CharacterModel.Mode.CAR_ENTER
+			model.climb_progress = t if vphase == VPhase.GET_IN else 1.0 - t
+			if cm:
+				var grips := cm.steering_grips()
+				model.hand_target_l = grips[0]
+				model.hand_target_r = grips[1]
+			var hold := smoothstep(0.65, 1.0, t) if vphase == VPhase.GET_IN else 1.0 - smoothstep(0.0, 0.3, t)
+			model.ik_target_weight = hold
+		VPhase.CLOSE, VPhase.DRIVE, VPhase.EXIT_OPEN:
+			model.transform = _v_local_to if vphase != VPhase.EXIT_OPEN else model.transform
+			model.mode = CharacterModel.Mode.SIT
+			if cm:
+				var grips := cm.steering_grips()
+				model.hand_target_l = grips[0]
+				model.hand_target_r = grips[1]
+			model.ik_target_weight = 1.0 if vphase != VPhase.EXIT_OPEN else 1.0 - clampf(_vt / 0.3, 0.0, 1.0)
+		VPhase.EXIT_CLOSE:
+			model.position = Vector3.ZERO
+			model.rotation.y = facing_yaw
+			model.mode = CharacterModel.Mode.LOCOMOTION
+			model.ik_target_weight = 0.0
+	model.animate(delta)

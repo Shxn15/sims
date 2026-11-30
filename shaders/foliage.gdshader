@@ -1,6 +1,6 @@
 // Laub für Bäume und Büsche: Farbvariation, Wind, Lichtdurchlässigkeit (Backlight).
 shader_type spatial;
-render_mode diffuse_burley, specular_schlick_ggx;
+render_mode diffuse_burley, specular_schlick_ggx, world_vertex_coords;
 
 uniform vec3 color_dark : source_color = vec3(0.24, 0.50, 0.20);
 uniform vec3 color_light : source_color = vec3(0.50, 0.76, 0.30);
@@ -33,15 +33,15 @@ float vnoise3(vec3 p) {
 }
 
 void vertex() {
-	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	// world_vertex_coords: VERTEX/NORMAL sind bereits in Weltkoordinaten (keine Matrix-Inverse pro Vertex)
+	vec3 wp = VERTEX;
 	vec3 origin = MODEL_MATRIX[3].xyz;
 	float t = TIME;
 	float sway = sin(t * 1.25 + origin.x * 0.31 + origin.z * 0.23) * 0.65 + sin(t * 2.9 + wp.x * 0.9 + wp.y * 0.7) * 0.35;
 	float h = max(wp.y - origin.y + 0.5, 0.0);
-	vec3 offset = vec3(sway, 0.0, sway * 0.6) * wind_strength * h;
-	VERTEX += (inverse(MODEL_MATRIX) * vec4(offset, 0.0)).xyz;
+	VERTEX += vec3(sway, 0.0, sway * 0.6) * wind_strength * h;
 	world_pos = wp;
-	world_nrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	world_nrm = normalize(NORMAL);
 }
 
 void fragment() {

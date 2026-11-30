@@ -1,0 +1,421 @@
+class_name CityBuilder
+extends Node3D
+## Erzeugt die Stadt im Spiel: Meshes je Chunk, Kollisionen direkt über den PhysicsServer
+## (ohne tausende Knoten), MultiMesh-Deko, Laternen, Türen, Innenlichter und Dächer, die beim
+## Betreten eines Hauses ausgeblendet werden (Sims-Ansicht).
+
+var plan: CityPlan
+var geo: CityGeometry
+var park: TestLevel
+var spawn_position := Vector3(0, 0, 14)
+var spawn_yaw := 0.0
+var doors: Array[Door] = []
+var player: Node3D
+
+var _bodies: Array[RID] = []
+var _shapes: Array[RID] = []
+var _roofs: Array[Dictionary] = []          ## {"node", "inv": Transform3D, "half": Vector3, "building": int}
+var _interiors: Array[Dictionary] = []      ## {"light": OmniLight3D, "kind", "building", "pos"}
+var _lamp_lights: Array[OmniLight3D] = []
+var _lamp_glass_mat: StandardMaterial3D
+var _lamp_level := 0.0
+var _check_timer := 0.0
+var _inside_building := -1
+
+var road_material: ShaderMaterial
+var city_material: ShaderMaterial
+var glass_material: ShaderMaterial
+var terrain_material: ShaderMaterial
+
+
+func _ready() -> void:
+	if plan == null:
+		plan = CityPlan.new()
+		plan.generate()
+	if geo == null:
+		geo = CityGeometry.new()
+		geo.build(plan)
+	spawn_position = plan.spawn_position
+	spawn_yaw = plan.spawn_yaw
+	_make_materials()
+	_instantiate_chunks()
+	_instantiate_far_terrain()
+	_instantiate_props()
+	_instantiate_lamps()
+	_instantiate_doors()
+	_instantiate_roofs()
+	_instantiate_interior_lights()
+	_instantiate_labels()
+	_build_world_limits()
+	park = TestLevel.new()
+	park.name = "ParkourPark"
+	park.park_mode = true
+	add_child(park)
+
+
+func _exit_tree() -> void:
+	for b in _bodies:
+		PhysicsServer3D.free_rid(b)
+	for s in _shapes:
+		PhysicsServer3D.free_rid(s)
+	_bodies.clear()
+	_shapes.clear()
+
+
+func _make_materials() -> void:
+	road_material = ShaderMaterial.new()
+	road_material.shader = load("res://shaders/city_road.gdshader")
+	city_material = CityProps.prop_material()
+	glass_material = ShaderMaterial.new()
+	glass_material.shader = load("res://shaders/city_glass.gdshader")
+	terrain_material = ShaderMaterial.new()
+	terrain_material.shader = load("res://shaders/ground.gdshader")
+	terrain_material.set_shader_parameter("plaza_half", TestLevel.PLAZA_HALF)
+	terrain_material.set_shader_parameter("plaza_corner", TestLevel.PLAZA_CORNER)
+
+
+# ============================================================================================
+# Kollision über den PhysicsServer
+# ============================================================================================
+
+func _new_body(layer: int) -> RID:
+	var body := PhysicsServer3D.body_create()
+	PhysicsServer3D.body_set_mode(body, PhysicsServer3D.BODY_MODE_STATIC)
+	PhysicsServer3D.body_set_space(body, get_world_3d().space)
+	PhysicsServer3D.body_set_collision_layer(body, layer)
+	PhysicsServer3D.body_set_collision_mask(body, 0)
+	PhysicsServer3D.body_set_state(body, PhysicsServer3D.BODY_STATE_TRANSFORM, Transform3D())
+	_bodies.append(body)
+	return body
+
+
+func _add_trimesh(body: RID, faces: PackedVector3Array) -> void:
+	if faces.size() < 3:
+		return
+	var shape := PhysicsServer3D.concave_polygon_shape_create()
+	PhysicsServer3D.shape_set_data(shape, {"faces": faces, "backface_collision": false})
+	PhysicsServer3D.body_add_shape(body, shape, Transform3D())
+	_shapes.append(shape)
+
+
+func _add_box(body: RID, xf: Transform3D, size: Vector3) -> void:
+	var shape := PhysicsServer3D.box_shape_create()
+	PhysicsServer3D.shape_set_data(shape, size * 0.5)
+	PhysicsServer3D.body_add_shape(body, shape, xf.orthonormalized())
+	_shapes.append(shape)
+
+
+# ============================================================================================
+# Chunks
+# ============================================================================================
+
+func _mesh_instance(mesh: Mesh, mat: Material, shadow: bool, inst_name: String) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = inst_name
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mi
+
+
+func _instantiate_chunks() -> void:
+	for key in geo.chunks:
+		var ch: Dictionary = geo.chunks[key]
+		var tag := "%d_%d" % [key.x, key.y]
+		var terrain_arrays: Array = ch["terrain"]
+		if not terrain_arrays.is_empty():
+			var tm := ArrayMesh.new()
+			tm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, terrain_arrays)
+			_mesh_instance(tm, terrain_material, false, "Gelaende_" + tag)
+		var road: MeshBuilder = ch["road"]
+		if not road.is_empty():
+			_mesh_instance(road.commit(), road_material, false, "Strassen_" + tag)
+		var city: MeshBuilder = ch["city"]
+		if not city.is_empty():
+			_mesh_instance(city.commit(), city_material, true, "Stadt_" + tag)
+		var inner: MeshBuilder = ch["interior"]
+		if not inner.is_empty():
+			var mi := _mesh_instance(inner.commit(), city_material, false, "Innen_" + tag)
+			mi.visibility_range_end = 70.0
+			mi.visibility_range_end_margin = 8.0
+		var det: MeshBuilder = ch["detail"]
+		if not det.is_empty():
+			var di := _mesh_instance(det.commit(), city_material, false, "Details_" + tag)
+			di.visibility_range_end = 140.0
+			di.visibility_range_end_margin = 10.0
+		var gl: MeshBuilder = ch["glass"]
+		if not gl.is_empty():
+			var gi := _mesh_instance(gl.commit(), glass_material, false, "Glas_" + tag)
+			gi.visibility_range_end = 260.0
+		# Kollision: Gelände + Straßen + Gehwege (Trimesh), Gebäude (Boxen)
+		var body := _new_body(Game.LAYER_WORLD)
+		_add_trimesh(body, ch["terrain_faces"])
+		_add_trimesh(body, road.faces)
+		_add_trimesh(body, city.faces)
+		var roof_body := RID()
+		for bx in ch["boxes"]:
+			if bx.size() > 2:
+				if not roof_body.is_valid():
+					roof_body = _new_body(Game.LAYER_ROOF)
+				_add_box(roof_body, bx[0], bx[1])
+			else:
+				_add_box(body, bx[0], bx[1])
+
+
+func _instantiate_far_terrain() -> void:
+	var far := ArrayMesh.new()
+	far.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, geo.build_far_terrain())
+	var mat := ShaderMaterial.new()
+	mat.shader = terrain_material.shader
+	mat.set_shader_parameter("plaza_half", -5.0)
+	_mesh_instance(far, mat, false, "FernesGelaende")
+
+
+# ============================================================================================
+# Deko (MultiMesh je Typ und Chunk)
+# ============================================================================================
+
+func _prop_parts(kind: String) -> Array:
+	# Gibt [[mesh, material, schatten, sichtweite], ...] zurück
+	if kind.begins_with("tree_"):
+		var t: Dictionary = CityProps.tree_types()[int(kind.substr(5))]
+		# Nah: detaillierte Krone; fern (ab ~120 m): grobe Krone ohne Stamm-Schatten
+		return [[t["trunk"], t["trunk_mat"], true, 160.0], [t["crown"], t["crown_mat"], true, 120.0],
+			[t["crown_far"], t["crown_mat"], false, -120.0]]
+	match kind:
+		"bush":
+			return [[CityProps.bush_mesh(), CityProps.bush_material(), true, 110.0]]
+		"bench":
+			return [[CityProps.bench_mesh()[0], CityProps.prop_material(), false, 80.0]]
+		"fence":
+			return [[CityProps.small_prop_mesh("fence"), CityProps.prop_material(), false, 75.0]]
+		_:
+			return [[CityProps.small_prop_mesh(kind), CityProps.prop_material(), false, 70.0]]
+
+
+func _instantiate_props() -> void:
+	var trunk_shape := PhysicsServer3D.cylinder_shape_create()
+	PhysicsServer3D.shape_set_data(trunk_shape, {"radius": 0.28, "height": 3.0})
+	_shapes.append(trunk_shape)
+	var prop_body := _new_body(Game.LAYER_PROPS)
+	for kind in geo.props:
+		var by_chunk := {}
+		for xf: Transform3D in geo.props[kind]:
+			var key := geo.chunk_key(xf.origin)
+			if not by_chunk.has(key):
+				by_chunk[key] = []
+			by_chunk[key].append(xf)
+			if String(kind).begins_with("tree_"):
+				PhysicsServer3D.body_add_shape(prop_body, trunk_shape, Transform3D(Basis(), xf.origin + Vector3(0, 1.5, 0)))
+		var parts := _prop_parts(kind)
+		for key in by_chunk:
+			var list: Array = by_chunk[key]
+			var part_i := 0
+			for part in parts:
+				part_i += 1
+				var mm := MultiMesh.new()
+				mm.transform_format = MultiMesh.TRANSFORM_3D
+				mm.mesh = part[0]
+				mm.instance_count = list.size()
+				for i in range(list.size()):
+					mm.set_instance_transform(i, list[i])
+				var mmi := MultiMeshInstance3D.new()
+				mmi.name = "%s_%d_%d_%d" % [kind, part_i, key.x, key.y]
+				mmi.multimesh = mm
+				mmi.material_override = part[1]
+				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if part[2] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				if part[3] > 0.0:
+					mmi.visibility_range_end = part[3]
+					mmi.visibility_range_end_margin = 8.0
+				elif part[3] < 0.0:
+					mmi.visibility_range_begin = -part[3]
+					mmi.visibility_range_begin_margin = 8.0
+				add_child(mmi)
+
+
+# ============================================================================================
+# Straßenlaternen (MultiMesh + Lichter mit Distanz-Ausblendung)
+# ============================================================================================
+
+func _instantiate_lamps() -> void:
+	_lamp_glass_mat = StandardMaterial3D.new()
+	_lamp_glass_mat.albedo_color = Color(1.0, 0.95, 0.85)
+	_lamp_glass_mat.roughness = 0.2
+	_lamp_glass_mat.emission_enabled = true
+	_lamp_glass_mat.emission = StreetLamp.LIGHT_COLOR
+	_lamp_glass_mat.emission_energy_multiplier = 0.0
+	var by_chunk := {}
+	for xf in geo.lamps:
+		var key := geo.chunk_key(xf.origin)
+		if not by_chunk.has(key):
+			by_chunk[key] = []
+		by_chunk[key].append(xf)
+	var pole_shape := PhysicsServer3D.cylinder_shape_create()
+	PhysicsServer3D.shape_set_data(pole_shape, {"radius": 0.13, "height": 4.0})
+	_shapes.append(pole_shape)
+	var body := _new_body(Game.LAYER_PROPS)
+	for key in by_chunk:
+		var list: Array = by_chunk[key]
+		for part in [[CityProps.lamp_pole_mesh(), CityProps.lamp_metal_material(), true], [CityProps.lamp_glass_mesh(), _lamp_glass_mat, false]]:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = part[0]
+			mm.instance_count = list.size()
+			for i in range(list.size()):
+				mm.set_instance_transform(i, list[i])
+			var mmi := MultiMeshInstance3D.new()
+			mmi.multimesh = mm
+			mmi.material_override = part[1]
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if part[2] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mmi)
+	for xf in geo.lamps:
+		PhysicsServer3D.body_add_shape(body, pole_shape, Transform3D(Basis(), xf.origin + Vector3(0, 2.0, 0)))
+		var l := OmniLight3D.new()
+		l.light_color = StreetLamp.LIGHT_COLOR
+		l.omni_range = 12.0
+		l.omni_attenuation = 1.2
+		l.light_energy = 0.0
+		l.light_specular = 0.3
+		l.shadow_enabled = false
+		l.distance_fade_enabled = true
+		l.distance_fade_begin = 55.0
+		l.distance_fade_length = 15.0
+		l.position = xf.origin + Vector3(0, CityProps.LAMP_LIGHT_HEIGHT, 0)
+		l.visible = false
+		add_child(l)
+		_lamp_lights.append(l)
+
+
+## Vom Tag/Nacht-Zyklus aufgerufen (0 = aus, 1 = an).
+func set_lit(level: float) -> void:
+	_lamp_level = level
+	for l in _lamp_lights:
+		l.light_energy = 2.4 * level
+		l.visible = level > 0.01
+	_lamp_glass_mat.emission_energy_multiplier = 6.0 * level
+	RenderingServer.global_shader_parameter_set("city_night", level)
+
+
+func register_lamps(cycle: DayNightCycle) -> void:
+	cycle.register_lamp(self)
+	park.register_lamps(cycle)
+
+
+# ============================================================================================
+# Türen, Dächer, Innenlichter, Schilder, Weltgrenze
+# ============================================================================================
+
+func _instantiate_doors() -> void:
+	for spec in geo.doors:
+		var door := Door.new()
+		door.width = spec["w"]
+		door.height = spec["h"]
+		door.thickness = spec["t"]
+		door.color = spec["color"]
+		door.glass_door = spec["glass"]
+		door.building = spec["building"]
+		door.build()
+		add_child(door)
+		door.setup_transform(spec["xf"])
+		doors.append(door)
+
+
+func _instantiate_roofs() -> void:
+	for r in geo.roofs:
+		var mb: MeshBuilder = r["builder"]
+		if mb.is_empty():
+			continue
+		var mi := _mesh_instance(mb.commit(), city_material, true, "Dach_%d" % int(r["building"]))
+		var xf: Transform3D = r["xf"]
+		_roofs.append({"node": mi, "inv": xf.affine_inverse(), "half": r["half"], "building": r["building"]})
+
+
+func _instantiate_interior_lights() -> void:
+	for spec in geo.lights:
+		var l := OmniLight3D.new()
+		l.light_color = Color(1.0, 0.86, 0.66)
+		l.light_energy = spec["energy"]
+		l.omni_range = spec["range"]
+		l.omni_attenuation = 1.1
+		l.shadow_enabled = false
+		l.distance_fade_enabled = true
+		l.distance_fade_begin = 32.0
+		l.distance_fade_length = 8.0
+		l.position = spec["pos"]
+		l.visible = false
+		add_child(l)
+		_interiors.append({"light": l, "kind": spec["kind"], "building": spec["building"], "pos": spec["pos"]})
+
+
+func _instantiate_labels() -> void:
+	for spec in geo.labels:
+		var label := Label3D.new()
+		label.text = spec["text"]
+		label.font = Game.font_black
+		label.font_size = 72
+		label.pixel_size = 0.004 * float(spec["size"])
+		label.modulate = spec["color"]
+		if spec["outline"]:
+			label.outline_size = 18
+			label.outline_modulate = Color(0.1, 0.12, 0.18, 0.8)
+		else:
+			label.outline_size = 0
+		label.double_sided = false
+		label.transform = spec["xf"]
+		label.visibility_range_end = 90.0
+		label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(label)
+
+
+func _build_world_limits() -> void:
+	var body := _new_body(Game.LAYER_PROPS)
+	var lim := CityLayout.WORLD_LIMIT
+	for side in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]:
+		var size := Vector3(4, 300, lim * 2.0 + 10.0) if side.x != 0.0 else Vector3(lim * 2.0 + 10.0, 300, 4)
+		_add_box(body, Transform3D(Basis(), side * (lim + 2.0) + Vector3(0, 100, 0)), size)
+
+
+## Index des Gebäudes, in dem sich der Punkt befindet (nur betretbare Häuser mit Dach), sonst -1.
+func building_at(pos: Vector3) -> int:
+	for r in _roofs:
+		var local: Vector3 = (r["inv"] as Transform3D) * pos
+		var half: Vector3 = r["half"]
+		if absf(local.x) < half.x and absf(local.z) < half.z and local.y > -0.5 and local.y < half.y:
+			return r["building"]
+	return -1
+
+
+func _process(delta: float) -> void:
+	_check_timer -= delta
+	if _check_timer > 0.0 or player == null:
+		return
+	_check_timer = 0.15
+	var p := player.global_position
+	var inside := building_at(p)
+	if inside != _inside_building:
+		_inside_building = inside
+		for r in _roofs:
+			(r["node"] as MeshInstance3D).visible = int(r["building"]) != inside
+	# Innenlichter: nur die nächsten paar einschalten (Läden immer, Häuser nachts oder wenn drin)
+	var candidates: Array = []
+	for it in _interiors:
+		var d := p.distance_to(it["pos"])
+		var want := false
+		if d < 34.0:
+			match String(it["kind"]):
+				"shop":
+					want = true
+				_:
+					want = _lamp_level > 0.3 or int(it["building"]) == inside
+		if want:
+			candidates.append([d, it])
+		else:
+			(it["light"] as OmniLight3D).visible = false
+	candidates.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for i in range(candidates.size()):
+		(candidates[i][1]["light"] as OmniLight3D).visible = i < 6
+
+
+func is_inside_building() -> bool:
+	return _inside_building >= 0

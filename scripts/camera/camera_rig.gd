@@ -33,6 +33,9 @@ var _drag_mouse_pos := Vector2i.ZERO
 var _captured := false
 var _shake := 0.0
 var _sphere: SphereShape3D
+var _car_zoom := 6.6
+var _orbit_hold := 0.0
+var _in_car := false
 
 
 func _ready() -> void:
@@ -121,10 +124,16 @@ func _unhandled_input(event: InputEvent) -> void:
 				set_button(false, mb.pressed)
 			MOUSE_BUTTON_WHEEL_UP:
 				if mb.pressed:
-					_zoom = maxf(min_distance, _zoom / 1.12)
+					if _in_car:
+						_car_zoom = maxf(3.8, _car_zoom / 1.12)
+					else:
+						_zoom = maxf(min_distance, _zoom / 1.12)
 			MOUSE_BUTTON_WHEEL_DOWN:
 				if mb.pressed:
-					_zoom = minf(max_distance, _zoom * 1.12)
+					if _in_car:
+						_car_zoom = minf(15.0, _car_zoom * 1.12)
+					else:
+						_zoom = minf(max_distance, _zoom * 1.12)
 	elif event is InputEventMouseMotion and (_lmb or _rmb):
 		var mm := event as InputEventMouseMotion
 		rotate_by(mm.screen_relative * Game.mouse_sensitivity)
@@ -181,8 +190,24 @@ func _on_target_landed(impact: float) -> void:
 		_shake = maxf(_shake, clampf((impact - 8.0) / 9.0, 0.0, 1.0))
 
 
+## Das Auto, dem die Kamera folgt (wenn der Spieler fährt).
+func current_vehicle() -> Car:
+	if target and target.is_driving():
+		return target.vehicle
+	return null
+
+
+func shake(amount: float) -> void:
+	_shake = maxf(_shake, clampf(amount, 0.0, 1.0))
+
+
 func _process(delta: float) -> void:
 	if target == null:
+		return
+	var car := current_vehicle()
+	_in_car = car != null
+	if car:
+		_process_vehicle(car, delta)
 		return
 	var dragging := _lmb or _rmb
 	if _returning:
@@ -198,19 +223,46 @@ func _process(delta: float) -> void:
 	_update_transform(delta)
 
 
+func _process_vehicle(car: Car, delta: float) -> void:
+	if _lmb or _rmb:
+		_orbit_hold = 1.3
+	else:
+		_orbit_hold = maxf(_orbit_hold - delta, 0.0)
+	var fwd := -car.global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length() > 0.1 and _orbit_hold <= 0.0:
+		var target_yaw := atan2(-fwd.x, -fwd.z)
+		var rate := 2.6 + minf(absf(car.forward_speed), 25.0) * 0.14
+		yaw = lerp_angle(yaw, target_yaw, 1.0 - exp(-rate * delta))
+		pitch = lerpf(pitch, deg_to_rad(-12.0), 1.0 - exp(-2.0 * delta))
+	_move_yaw = yaw
+	_update_transform(delta)
+
+
 func _update_transform(delta: float) -> void:
 	if target == null:
 		return
-	var origin := target.get_global_transform_interpolated().origin if delta > 0.0 else target.global_position
-	var desired := origin + Vector3.UP * target.get_camera_pivot_height()
+	var car := current_vehicle()
+	var origin: Vector3
+	var desired: Vector3
+	if car:
+		origin = car.get_global_transform_interpolated().origin if delta > 0.0 else car.global_position
+		desired = origin + Vector3.UP * 1.6
+	else:
+		origin = target.get_global_transform_interpolated().origin if delta > 0.0 else target.global_position
+		desired = origin + Vector3.UP * target.get_camera_pivot_height()
+	var zoom_target := _car_zoom if car else _zoom
 	if delta > 0.0:
-		_pivot.x = desired.x
-		_pivot.z = desired.z
-		_pivot.y = lerpf(_pivot.y, desired.y, 1.0 - exp(-10.0 * delta))
-		_zoom_smooth = lerpf(_zoom_smooth, _zoom, 1.0 - exp(-10.0 * delta))
+		if car:
+			_pivot = _pivot.lerp(desired, 1.0 - exp(-18.0 * delta))
+		else:
+			_pivot.x = desired.x
+			_pivot.z = desired.z
+			_pivot.y = lerpf(_pivot.y, desired.y, 1.0 - exp(-10.0 * delta))
+		_zoom_smooth = lerpf(_zoom_smooth, zoom_target, 1.0 - exp(-(4.0 if car else 10.0) * delta))
 	else:
 		_pivot = desired
-		_zoom_smooth = _zoom
+		_zoom_smooth = zoom_target
 	global_position = _pivot
 	rotation = Vector3(pitch, yaw, 0.0)
 
@@ -230,6 +282,8 @@ func _update_transform(delta: float) -> void:
 		camera.position += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * _shake * 0.06
 		_shake = move_toward(_shake, 0.0, delta * 3.0)
 	var target_fov := fov + (7.0 if target.sprinting and target.velocity.length() > 3.0 else 0.0)
+	if car:
+		target_fov = fov + 2.0 + clampf(absf(car.forward_speed) * 0.3, 0.0, 14.0)
 	camera.fov = lerpf(camera.fov, target_fov, 1.0 - exp(-4.0 * maxf(delta, 0.0)))
 
 
@@ -240,7 +294,8 @@ func _cast(from: Vector3, to: Vector3) -> float:
 	q.motion = to - from
 	q.collision_mask = Game.LAYER_WORLD
 	if target:
-		q.exclude = [target.get_rid()]
+		var car := current_vehicle()
+		q.exclude = [target.get_rid(), car.get_rid()] if car else [target.get_rid()]
 	var r := get_world_3d().direct_space_state.cast_motion(q)
 	if r.is_empty():
 		return 1.0

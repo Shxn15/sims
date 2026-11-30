@@ -30,6 +30,8 @@ var toast_box: VBoxContainer
 var vignette: ColorRect
 var faint: ColorRect
 var faint_label: Label
+var speedometer: Speedometer
+var minimap: Minimap
 
 var _help_timer := 14.0
 var _vignette_amount := 0.0
@@ -52,6 +54,7 @@ func _ready() -> void:
 func setup(p: Player, c: DayNightCycle) -> void:
 	player = p
 	cycle = c
+	minimap.player = p
 	player.damaged.connect(_on_damaged)
 	player.died.connect(_on_died)
 	player.respawned.connect(_on_respawned)
@@ -150,18 +153,19 @@ func _build_help() -> void:
 	grid.add_theme_constant_override("v_separation", 6)
 	vb.add_child(grid)
 	var rows := [
-		["W A S D", "Laufen"],
+		["W A S D", "Laufen / Fahren"],
 		["Shift", "Sprinten (kostet Ausdauer)"],
-		["Leertaste", "Springen / Klettern"],
+		["Leertaste", "Springen / Klettern / Handbremse"],
 		["C", "Ducken an/aus"],
-		["Linke Maus ziehen", "Kamera drehen"],
-		["Rechte Maus ziehen", "Kamera + Richtung drehen"],
-		["Beide Maustasten", "Vorwärts laufen"],
+		["F", "Ins Auto einsteigen / aussteigen"],
+		["E", "Tür öffnen / schließen"],
+		["H · L", "Hupe · Autolicht"],
+		["M", "Karte (Klick = Wegpunkt)"],
+		["Maus ziehen", "Kamera drehen"],
 		["Mausrad", "Zoom"],
 		["T", "Zeit +1 Stunde"],
-		["R", "Zurück zum Start"],
-		["F11", "Vollbild"],
-		["Esc", "Menü"],
+		["R", "Zurück nach Hause"],
+		["F11 · Esc", "Vollbild · Menü"],
 	]
 	for r in rows:
 		var key := UiStyle.label(r[0], 17, Game.font_black, Color(1.0, 0.86, 0.45))
@@ -171,10 +175,29 @@ func _build_help() -> void:
 
 
 func _build_misc() -> void:
-	var corner := UiStyle.label("F1 Hilfe  ·  Esc Menü", 16, Game.font_semibold, Color(1, 1, 1, 0.7), 4)
-	corner.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	corner.position = Vector2(30, -44)
+	var corner := UiStyle.label("F1 Hilfe  ·  M Karte  ·  Esc Menü", 16, Game.font_semibold, Color(1, 1, 1, 0.7), 4)
+	corner.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	corner.position = Vector2(-330, -40)
 	root.add_child(corner)
+
+	var mm_anchor := Control.new()
+	mm_anchor.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	mm_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(mm_anchor)
+	minimap = Minimap.new()
+	minimap.position = Vector2(28, -280)
+	minimap.size = Vector2(380, 250)
+	mm_anchor.add_child(minimap)
+
+	var sp_anchor := Control.new()
+	sp_anchor.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	sp_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(sp_anchor)
+	speedometer = Speedometer.new()
+	speedometer.position = Vector2(-290, -320)
+	speedometer.size = Vector2(250, 250)
+	speedometer.visible = false
+	sp_anchor.add_child(speedometer)
 
 	fps_label = UiStyle.label("", 16, Game.font_bold, Color(1, 1, 1, 0.85), 4)
 	fps_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -216,6 +239,13 @@ func _process(delta: float) -> void:
 		stamina_bar.set_value(player.stamina / player.max_stamina)
 		stamina_bar.warning = player.exhausted
 		stamina_bar.text = ""
+	if player:
+		var driving := player.is_driving()
+		speedometer.visible = driving
+		if driving:
+			speedometer.speed_kmh = player.vehicle.speed_kmh()
+			speedometer.rpm = player.vehicle.rpm
+			speedometer.gear = player.vehicle.gear_name()
 	if cycle:
 		clock_label.text = cycle.get_time_string()
 		day_label.text = "Tag %d · %s" % [cycle.day, cycle.get_daytime_name()]

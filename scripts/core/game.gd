@@ -13,9 +13,11 @@ const QUALITY_NAMES: Array[String] = ["Niedrig", "Mittel", "Hoch", "Ultra"]
 const SETTINGS_PATH := "user://einstellungen.cfg"
 
 ## Physik-Ebenen (siehe Projekteinstellungen > Layer Names).
-const LAYER_WORLD := 1      # Boden, Parcours – kletterbar
+const LAYER_WORLD := 1      # Boden, Straßen, Wände, Parcours – kletterbar
 const LAYER_PLAYER := 2
-const LAYER_PROPS := 4      # Bäume, Laternen – nicht kletterbar
+const LAYER_PROPS := 4      # Bäume, Laternen, Weltgrenze – nicht kletterbar
+const LAYER_VEHICLE := 8    # Autos
+const LAYER_ROOF := 16      # Hausdächer (die Kamera ignoriert sie, damit man in Häuser schauen kann)
 
 var selected_gender: int = Gender.MALE
 var quality: int = Quality.HIGH
@@ -27,6 +29,10 @@ var font_semibold: FontVariation
 var font_bold: FontVariation
 var font_black: FontVariation
 
+var _sounds := {}
+var _sfx_pool: Array[AudioStreamPlayer3D] = []
+var _sfx_next := 0
+
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -36,6 +42,41 @@ func _ready() -> void:
 	font_black = _make_weight(950)
 	_load_settings()
 	apply_viewport_quality()
+	for i in range(10):
+		var p := AudioStreamPlayer3D.new()
+		p.bus = "Master"
+		p.unit_size = 6.0
+		p.max_distance = 60.0
+		p.attenuation_filter_cutoff_hz = 9000.0
+		add_child(p)
+		_sfx_pool.append(p)
+
+
+## Lädt einen Klang aus assets/sounds (gecacht). Schleifen werden automatisch als Loop markiert.
+func sound(sound_name: String) -> AudioStream:
+	if _sounds.has(sound_name):
+		return _sounds[sound_name]
+	var path := "res://assets/sounds/%s.wav" % sound_name
+	var stream: AudioStream = null
+	if ResourceLoader.exists(path):
+		stream = load(path)
+	_sounds[sound_name] = stream
+	return stream
+
+
+## Spielt einen kurzen Klang an einer Position in der Welt.
+func play_sfx(sound_name: String, pos: Vector3, volume_db := 0.0, pitch := 1.0) -> void:
+	var stream := sound(sound_name)
+	if stream == null or _sfx_pool.is_empty():
+		return
+	var p := _sfx_pool[_sfx_next]
+	_sfx_next = (_sfx_next + 1) % _sfx_pool.size()
+	p.stop()
+	p.stream = stream
+	p.volume_db = volume_db
+	p.pitch_scale = pitch
+	p.global_position = pos
+	p.play()
 
 
 func _make_weight(weight: int) -> FontVariation:
@@ -99,20 +140,20 @@ func apply_viewport_quality() -> void:
 			RenderingServer.directional_shadow_atlas_set_size(2048, true)
 			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
 		Quality.MEDIUM:
+			vp.msaa_3d = Viewport.MSAA_DISABLED
+			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+			RenderingServer.directional_shadow_atlas_set_size(2048, true)
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_LOW)
+		Quality.HIGH:
 			vp.msaa_3d = Viewport.MSAA_2X
 			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 			RenderingServer.directional_shadow_atlas_set_size(4096, true)
 			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
-		Quality.HIGH:
-			vp.msaa_3d = Viewport.MSAA_4X
-			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
-			RenderingServer.directional_shadow_atlas_set_size(4096, true)
-			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
 		Quality.ULTRA:
 			vp.msaa_3d = Viewport.MSAA_4X
-			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
+			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 			RenderingServer.directional_shadow_atlas_set_size(8192, true)
-			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_ULTRA)
+			RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
 
 
 func _load_settings() -> void:

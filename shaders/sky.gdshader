@@ -118,8 +118,8 @@ void sky() {
 	float sdisc = smoothstep(sun_size, sun_size * 0.82, sang) * smoothstep(-0.03, 0.01, y);
 	col = mix(col, sun_color * 14.0, sdisc * clamp(sun_energy, 0.0, 1.0));
 
-	// Wolken (flache Schicht, projiziert)
-	if (y > 0.0) {
+	// Wolken (flache Schicht, projiziert) – nicht in die Reflexions-Cubemap (spart Rechenzeit)
+	if (y > 0.0 && !AT_CUBEMAP_PASS) {
 		vec2 uv = dir.xz / (y * 0.85 + 0.12) * 0.5;
 		vec2 wind = vec2(cloud_time * 0.010, cloud_time * 0.0045);
 		float n_base = fbm(uv + wind);

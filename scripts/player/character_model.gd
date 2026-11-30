@@ -7,7 +7,7 @@ extends Node3D
 ## und ruft animate(delta) auf. Dadurch läuft die Animation synchron zur Physik und wird von der
 ## Physik-Interpolation geglättet.
 
-enum Mode { LOCOMOTION, JUMP_GRAB, HANG, CLIMB_UP, MANTLE }
+enum Mode { LOCOMOTION, JUMP_GRAB, HANG, CLIMB_UP, MANTLE, SIT, CAR_ENTER }
 
 const JOINTS: Array[String] = [
 	"hips", "spine", "chest", "neck", "head",
@@ -197,12 +197,12 @@ func _make_materials(col: Dictionary) -> Dictionary:
 	skin.rim_enabled = true
 	skin.rim = 0.28
 	skin.rim_tint = 0.55
-	skin.subsurf_scatter_enabled = true
-	skin.subsurf_scatter_strength = 0.15
-	skin.subsurf_scatter_skin_mode = true
+	# Kein Subsurface-Scattering (kostet einen eigenen Bildschirm-Pass) – weiches Licht über Rim/Backlight
+	skin.backlight_enabled = true
+	skin.backlight = Color(0.32, 0.16, 0.12)
 	m["skin"] = skin
 	var skin_flat := skin.duplicate() as StandardMaterial3D
-	skin_flat.subsurf_scatter_enabled = false
+	skin_flat.backlight_enabled = false
 	m["skin_flat"] = skin_flat
 	var shirt := MeshFactory.material(col["shirt"], 0.9)
 	shirt.rim_enabled = true
@@ -459,6 +459,10 @@ func animate(delta: float) -> void:
 			pose = _pose_climb(climb_progress)
 		Mode.MANTLE:
 			pose = _pose_mantle(climb_progress)
+		Mode.SIT:
+			pose = _pose_sit()
+		Mode.CAR_ENTER:
+			pose = _pose_car_enter(climb_progress)
 		_:
 			pose = _pose_locomotion()
 	if _blend_t < 1.0:
@@ -702,6 +706,43 @@ func _pose_mantle(pr: float) -> Dictionary:
 	return p
 
 
+## Sitzen im Auto: Oberkörper leicht zurückgelehnt, Beine nach vorne in den Fußraum.
+## Die Hände greifen per IK das Lenkrad (hand_target_l/r, ik_target_weight).
+func _pose_sit() -> Dictionary:
+	var p := _zero_pose()
+	var breath := sin(_t * 1.5)
+	p["spine"] = Vector3(0.16, 0, 0)
+	p["chest"] = Vector3(0.02 + breath * 0.01, 0, 0)
+	p["head"] = Vector3(-0.16, _look_yaw * 0.4, 0)
+	for side in range(2):
+		var sg := -1.0 if side == 0 else 1.0
+		p[_j("hip", side)] = Vector3(1.5, 0, sg * 0.1)
+		p[_j("knee", side)] = Vector3(-0.72, 0, 0)
+		p[_j("ankle", side)] = Vector3(-0.62, 0, -sg * 0.05)
+		p[_j("shoulder", side)] = Vector3(1.0, 0, sg * 0.2)
+		p[_j("elbow", side)] = Vector3(0.7, 0, 0)
+		p[_j("wrist", side)] = Vector3(0, 0, -sg * 0.3)
+		p[_j("fingers", side)] = Vector3(0, 0, -sg * 1.1)
+	return p
+
+
+## Ein-/Aussteigen: weicher Übergang Stehen -> Sitzen mit Ducken und Bein-Anheben.
+func _pose_car_enter(s: float) -> Dictionary:
+	var stand := _pose_locomotion()
+	var sit := _pose_sit()
+	var k := smoothstep(0.2, 0.95, s)
+	var p := _blend(stand, sit, k)
+	var duck := sin(clampf(s, 0.0, 1.0) * PI)
+	_add(p, "spine", Vector3(-0.42 * duck, 0, 0))
+	_add(p, "head", Vector3(0.25 * duck, 0, 0))
+	var lift := sin(clampf((s - 0.15) / 0.55, 0.0, 1.0) * PI)
+	_add(p, "hip_l", Vector3(0.9 * lift, 0, -0.1 * lift))
+	_add(p, "knee_l", Vector3(-1.1 * lift, 0, 0))
+	var drop := 0.12 * duck
+	_add(p, "hips_pos", Vector3(0, -drop * (1.0 - k), 0))
+	return p
+
+
 func _apply_pose(p: Dictionary) -> void:
 	hips.position = _hips_rest + (p["hips_pos"] as Vector3)
 	hips.rotation = p["hips"]
@@ -731,9 +772,12 @@ func _apply_ik() -> void:
 		push = smoothstep(0.25, 0.55, climb_progress)
 	elif mode == Mode.MANTLE:
 		push = 1.0
+	var seated := mode == Mode.SIT or mode == Mode.CAR_ENTER
 	for side in range(2):
 		var sg := -1.0 if side == 0 else 1.0
 		var pole := Vector3(sg * 1.0, -0.4, 0.5).lerp(Vector3(sg * 0.55, -0.15, 1.0), push).normalized()
+		if seated:
+			pole = Vector3(sg * 0.9, -0.8, 0.3).normalized()
 		var target := hand_target_l if side == 0 else hand_target_r
 		var res := _solve_arm(side, target, pole)
 		var q_fk := shoulder[side].quaternion

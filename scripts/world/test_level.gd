@@ -20,6 +20,9 @@ const COLORS := {
 var spawn_position := Vector3(0.0, 0.0, 14.0)
 var spawn_yaw := 0.0
 var lamps: Array[StreetLamp] = []
+## true: als Park in der Stadt (ohne eigenes Gelände, Bäume nur im Park)
+var park_mode := false
+const PARK_LIMIT := 40.5
 
 var _noise: FastNoiseLite
 var _rng := RandomNumberGenerator.new()
@@ -36,11 +39,13 @@ func _ready() -> void:
 	_noise.seed = 7
 	_noise.frequency = 0.0055
 	_noise.fractal_octaves = 4
-	_build_terrain()
+	if not park_mode:
+		_build_terrain()
 	_build_parcours()
 	_build_signs()
 	_build_lamps()
-	_build_trees()
+	if not park_mode:
+		_build_trees()
 	_build_bushes_and_rocks()
 	_build_grass()
 	_build_flowers()
@@ -54,6 +59,8 @@ func _ready() -> void:
 
 ## Höhe des Geländes. Innerhalb von 80 m um den Ursprung ist alles flach (Testbereich).
 func terrain_height(x: float, z: float) -> float:
+	if park_mode:
+		return 0.0
 	var r := Vector2(x, z).length()
 	var t := smoothstep(80.0, 210.0, r)
 	if t <= 0.0:
@@ -472,6 +479,8 @@ func _build_bushes_and_rocks() -> void:
 		count += 1
 
 	# Steine (kletterbar)
+	if park_mode:
+		return
 	var rock_mat := MeshFactory.material(Color(0.62, 0.61, 0.60), 0.9)
 	for i in range(26):
 		var ang := _rng.randf() * TAU
@@ -557,10 +566,12 @@ func _build_grass() -> void:
 			if _plaza_sdf(center) < -chunk * 0.75:
 				continue
 			var transforms: Array[Transform3D] = []
-			var target := int(chunk * chunk * 7.0)
+			var target := int(chunk * chunk * (4.5 if park_mode else 7.0))
 			for i in range(target):
 				var p := origin + Vector2(_rng.randf() * chunk, _rng.randf() * chunk)
 				if _plaza_sdf(p) < 0.35 or p.length() > radius:
+					continue
+				if park_mode and maxf(absf(p.x), absf(p.y)) > PARK_LIMIT:
 					continue
 				var b := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(0.75, 1.3))
 				transforms.append(Transform3D(b, Vector3(p.x, 0.0, p.y)))
@@ -576,7 +587,7 @@ func _build_grass() -> void:
 			node.multimesh = mm
 			node.material_override = mat
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			node.visibility_range_end = 60.0
+			node.visibility_range_end = 50.0 if park_mode else 60.0
 			node.visibility_range_end_margin = 6.0
 			node.set_meta("full_count", transforms.size())
 			add_child(node)
@@ -585,22 +596,23 @@ func _build_grass() -> void:
 
 func _build_flowers() -> void:
 	var stem_mesh := MeshFactory.cylinder(0.008, 0.006, 0.26, 5, 0.002)
-	var head_mesh := MeshFactory.blob(0.045, 0.25, 4242, Vector3(1.0, 0.6, 1.0), 10, 6, 6.0)
+	var head_mesh := MeshFactory.blob(0.045, 0.25, 4242, Vector3(1.0, 0.6, 1.0), 7, 4, 6.0)
 	var colors := [Color(1, 1, 1), Color(1.0, 0.85, 0.3), Color(1.0, 0.55, 0.7), Color(0.75, 0.6, 1.0), Color(1.0, 0.5, 0.4)]
 	var stem_xf: Array[Transform3D] = []
 	var head_xf: Array[Transform3D] = []
 	var head_col: Array[Color] = []
 	var placed := 0
 	var tries := 0
-	while placed < 1400 and tries < 6000:
+	while placed < (380 if park_mode else 1400) and tries < 6000:
 		tries += 1
-		var cluster := Vector2(_rng.randf_range(-58, 58), _rng.randf_range(-58, 58))
+		var lim := PARK_LIMIT - 1.5 if park_mode else 58.0
+		var cluster := Vector2(_rng.randf_range(-lim, lim), _rng.randf_range(-lim, lim))
 		if _plaza_sdf(cluster) < 1.5:
 			continue
 		var col: Color = colors[_rng.randi() % colors.size()]
 		for k in range(_rng.randi_range(6, 14)):
 			var p := cluster + Vector2(_rng.randfn(0.0, 0.9), _rng.randfn(0.0, 0.9))
-			if _plaza_sdf(p) < 0.6:
+			if _plaza_sdf(p) < 0.6 or (park_mode and maxf(absf(p.x), absf(p.y)) > PARK_LIMIT):
 				continue
 			var s := _rng.randf_range(0.8, 1.25)
 			var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * s)
@@ -642,7 +654,7 @@ func _apply_quality(level: int) -> void:
 		Game.Quality.MEDIUM:
 			fraction = 0.35
 		Game.Quality.HIGH:
-			fraction = 0.7
+			fraction = 0.5
 		_:
 			fraction = 1.0
 	for node in _grass_nodes:
@@ -650,7 +662,7 @@ func _apply_quality(level: int) -> void:
 		node.multimesh.visible_instance_count = int(full * fraction)
 		node.visible = fraction > 0.0
 	for lamp in _shadow_lamps:
-		lamp.light.shadow_enabled = level >= Game.Quality.HIGH
+		lamp.light.shadow_enabled = level >= Game.Quality.ULTRA
 
 
 func register_lamps(cycle: DayNightCycle) -> void:
