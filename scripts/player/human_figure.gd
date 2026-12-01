@@ -75,6 +75,9 @@ func _ensure_loaded() -> void:
 	for mi in skeleton.find_children("*", "MeshInstance3D", true, false):
 		var key := _part_name(mi)
 		parts[key] = mi
+		# Import-AABB stammt von der Basisfigur (1,59 m); Morphs/Knochen machen sie größer -> sonst
+		# wird die Figur in Nahaufnahmen fälschlich weggeschnitten (Frustum-Culling)
+		mi.custom_aabb = AABB(Vector3(-1.2, -0.2, -0.8), Vector3(2.4, 2.8, 1.6))
 		if mi.skin != null:
 			mi.skin = mi.skin.duplicate()
 			var binds: Array[Transform3D] = []
@@ -93,7 +96,7 @@ func _ensure_loaded() -> void:
 
 func _part_name(mi: MeshInstance3D) -> String:
 	var n := String(mi.name)
-	for k in ["HairBob", "HairShort", "Sneakers", "Shirt", "Jeans", "Dress", "Body", "Eyes", "Brows", "Lashes", "Teeth", "Tongue"]:
+	for k in ["HairLong", "HairMiddle", "Sneakers", "Shirt", "Jeans", "Dress", "Body", "Eyes", "Brows", "Lashes", "Teeth", "Tongue"]:
 		if n.begins_with(k):
 			return k
 	return n
@@ -108,7 +111,6 @@ func _make_materials() -> void:
 	var skin := ShaderMaterial.new()
 	skin.shader = load("res://shaders/human/skin.gdshader")
 	skin.set_shader_parameter("detail_tex", _tex("skin_detail.png"))
-	skin.set_shader_parameter("normal_tex", _tex("skin_normal.png"))
 	mats["Body"] = skin
 	# Textur, Kacheln je Meter, Kontrast, mittlere Helligkeit (sRGB, gemessen)
 	var fabrics := {"Shirt": ["cotton_jersey", 9.0, 2.5, 0.691], "Jeans": ["denim_fabric", 7.0, 0.75, 0.415],
@@ -130,9 +132,9 @@ func _make_materials() -> void:
 	mats["Sneakers"].set_shader_parameter("stitch", 0.0)
 	var hair := ShaderMaterial.new()
 	hair.shader = load("res://shaders/human/hair.gdshader")
-	hair.set_shader_parameter("strand_tex", _tex("hair_strands.png"))
-	mats["HairBob"] = hair
-	mats["HairShort"] = hair
+	hair.set_shader_parameter("paint_tex", _tex("hair_paint.png"))
+	mats["HairLong"] = hair
+	mats["HairMiddle"] = hair
 	var eye := ShaderMaterial.new()
 	eye.shader = load("res://shaders/human/eye.gdshader")
 	eye.set_shader_parameter("eye_tex", _tex("eye_base.png"))
@@ -178,14 +180,14 @@ func _apply_outfit() -> void:
 	var a := appearance
 	var dress := int(a["top"]) == Appearance.TOP_DRESS
 	var hair_style := int(a["hair"])
-	var bob := hair_style in [1, 2, 3, 4, 5]    # lange/mittlere Frisuren -> Bob (Prototyp hat 2 Frisuren)
+	var long := hair_style in [1, 2, 3, 4, 5]   # lange/mittlere Frisuren -> Lang (Prototyp hat 2 Frisuren)
 	var bald := hair_style == 6
 	_show("Shirt", not dress)
 	_show("Dress", dress)
 	_show("Jeans", not dress)
 	_show("Sneakers", true)
-	_show("HairBob", bob and not bald)
-	_show("HairShort", not bob and not bald)
+	_show("HairLong", long and not bald)
+	_show("HairMiddle", not long and not bald)
 	var mask := 0
 	for k in HIDE_BITS:
 		if parts.has(k) and parts[k].visible:
@@ -205,16 +207,18 @@ func _apply_colors() -> void:
 	skin.set_shader_parameter("freckles", float(a.get("freckles", 0.0)))
 	skin.set_shader_parameter("blush", 0.25 + 0.5 * float(a.get("blush", 0.3)))
 	var hc: Color = a["hair_color"]
-	mats["HairBob"].set_shader_parameter("hair_color", hc)
-	mats["Brows"].set_shader_parameter("tint", hc.darkened(0.25))
-	mats["Lashes"].set_shader_parameter("tint", Color(0.04, 0.03, 0.03))
+	mats["HairLong"].set_shader_parameter("hair_color", hc)
+	mats["Brows"].set_shader_parameter("tint", hc.darkened(0.35 if hc.get_luminance() > 0.35 else 0.15))
+	mats["Lashes"].set_shader_parameter("tint", Color(0.03, 0.025, 0.025))
 	var masc := float(a.get("masculine", 0.0))
 	skin.set_shader_parameter("stubble", [0.0, 0.55, 1.0][int(a["beard"])] * masc)
 	skin.set_shader_parameter("stubble_color", hc.darkened(0.3))
-	mats["Lashes"].set_shader_parameter("opacity", lerpf(1.0, 0.55, masc))
-	mats["Brows"].set_shader_parameter("opacity", lerpf(0.85, 1.0, masc))
+	mats["Lashes"].set_shader_parameter("male", masc)
+	mats["Brows"].set_shader_parameter("male", masc)
+	mats["Brows"].set_shader_parameter("opacity", lerpf(0.8, 0.9, masc))
 	skin.set_shader_parameter("lip_amount", lerpf(0.3, 0.0, masc))
-	skin.set_shader_parameter("lip_strength", lerpf(0.6, 0.35, masc))
+	skin.set_shader_parameter("lip_strength", lerpf(0.75, 0.3, masc))
+	skin.set_shader_parameter("lip_gloss", lerpf(0.8, 0.1, masc))
 	mats["Eyes"].set_shader_parameter("iris_color", a["eye_color"])
 	var top_part := "Dress" if int(a["top"]) == Appearance.TOP_DRESS else "Shirt"
 	var tm: ShaderMaterial = mats[top_part]

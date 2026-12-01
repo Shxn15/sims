@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b0ty0gfn81wpt"
-path="res://.godot/imported/hair_strands.png-6c655e1c13195ca50fc623aa4ffe8eee.ctex"
+uid="uid://bh0xk286p31vy"
+path="res://.godot/imported/hair_paint.png-e8d7bb396d4c6e2f6a7f9f2b72ba70eb.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/characters/textures/hair_strands.png"
-dest_files=["res://.godot/imported/hair_strands.png-6c655e1c13195ca50fc623aa4ffe8eee.ctex"]
+source_file="res://assets/characters/textures/hair_paint.png"
+dest_files=["res://.godot/imported/hair_paint.png-e8d7bb396d4c6e2f6a7f9f2b72ba70eb.ctex"]
 
 [params]
 

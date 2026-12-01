@@ -22,6 +22,7 @@ import numpy as np  # noqa: E402
 
 import hb_body  # noqa: E402
 import hb_common as C  # noqa: E402
+import hb_face as F  # noqa: E402
 import hb_garments as G  # noqa: E402
 import hb_hair as H  # noqa: E402
 import hb_textures as T  # noqa: E402
@@ -47,7 +48,7 @@ def finish_body(info: G.BodyInfo, garments: dict) -> None:
     me = body.data
     bits = G.body_hide_masks(info, garments)
     fm = G.face_masks(info)
-    # Bartmaske über die UVs in die Hautdetail-Textur (Kanal B) backen
+    # Schattierung, Lippen, Bart über die UVs in skin_detail.png backen (siehe hb_face.bake_face)
     beard = G.beard_mask(info, fm[:, 1])
     uvl = me.uv_layers.active.data
     tris = []
@@ -58,8 +59,8 @@ def finish_body(info: G.BodyInfo, garments: dict) -> None:
             continue
         for k in range(1, len(vs) - 1):
             tri = (0, k, k + 1)
-            tris.append(([tuple(uvl[ls[t]].uv) for t in tri], [beard[vs[t]] for t in tri]))
-    T.bake_vertex_mask_into_skin(tris, beard)
+            tris.append(([tuple(uvl[ls[t]].uv) for t in tri], [vs[t] for t in tri]))
+    F.bake_face(info, tris, fm[:, 1], beard)
     col = np.ones((len(me.vertices), 4))
     col[:, :3] = fm
     col[:, 3] = bits / 15.0
@@ -148,14 +149,17 @@ def main() -> None:
         "Sneakers": G.make_sneakers(info),
     }
     print("Frisuren ...")
-    garments["HairBob"] = H.make_hair(info, "bob", "HairBob")
-    garments["HairShort"] = H.make_hair(info, "short", "HairShort")
+    garments["HairLong"] = H.make_hair(info, "long", "HairLong")
+    garments["HairMiddle"] = H.make_hair(info, "short", "HairMiddle")
     for name, g in garments.items():
         ob = g.build_object(info.bone_names, arm)
         print("  %-10s %6d Vertices %6d Faces" % (name, len(ob.data.vertices), len(ob.data.polygons)))
     for ob in ctx["proxies"].values():
         clean_proxy(ob, set(info.bone_names))
         ob.parent = arm
+    F.restyle_cards(ctx["proxies"])
+    F.paint_lashes()
+    F.paint_brows()
     finish_body(info, garments)
 
     # ---- Metadaten für Godot

@@ -24,8 +24,9 @@ Dauer ca. 30 s. Vorschau: `tests/human_preview.tscn` (siehe Kopf von `tests/huma
 |---|---|
 | `hb_body.py` | MPFB-Körper, Morph-Tabelle (Makro je Geschlecht, Detail-, Mimik-Keys), Rig `game_engine`, Proxies |
 | `hb_garments.py` | T-Shirt, Jeans, Kleid, Sneaker – je Morph-Key neu aus der Körperform berechnet; Körper-Verdeckungsmasken, Gesichtsmasken |
-| `hb_hair.py` | Frisuren aus gewachsenen Strähnen-Bändern (Kopf-Kollision, Anschmiegen) + Haar-Kappe |
-| `hb_textures.py` | Hautdetail/Normal-Map, Haarsträhnen-Textur, Bart-Maske |
+| `hb_hair.py` | Frisuren als durchgehende Haarschale (Wurzeln entlang des Scheitels, Führungskurven mit Kopf-/Schulter-Kollision, Fläche mit Dicke, Rillen, spitze Partien) + Haar-Kappe |
+| `hb_face.py` | Wimpern/Brauen (eigene UVs + gemalte Formen, Mann/Frau), gebackene Hautschattierung, Lippenform/-glanz |
+| `hb_textures.py` | gemalte Haartextur, Augen-Grundtextur |
 | `build_human.py` | Ablauf, Export glb + Metadaten (Knochen-Verschiebung je Key, Höhen) |
 
 Godot-Seite: `scripts/player/human_figure.gd` (Klasse `HumanFigure`), Shader in `shaders/human/`.
