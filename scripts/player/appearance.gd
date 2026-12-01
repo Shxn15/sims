@@ -33,12 +33,28 @@ const CLOTH_COLORS: Array[Color] = [
 	Color(0.45, 0.47, 0.52), Color(0.2, 0.2, 0.24), Color(0.55, 0.42, 0.32), Color(0.49, 0.62, 0.78),
 ]
 
+## Neue Regler für die organische Figur (HumanFigure, Prototyp). 0..1, 0.5 = neutral.
+const SHAPE_SLIDERS: Array[String] = ["shoulders", "hips", "waist", "bust", "face_width", "jaw", "chin", "cheeks", "nose", "lips", "eye_size"]
+const PATTERN_NAMES: Array[String] = ["Einfarbig", "Streifen", "Karo", "Punkte", "Camouflage"]
+
 ## Schlüssel mit Farbwerten (werden beim Speichern zu HTML-Strings).
 const COLOR_KEYS: Array[String] = ["skin", "hair_color", "eye_color", "top_color", "bottom_color", "shoe_color", "accent"]
 
 
 ## Standard-Aussehen (entspricht den Figuren aus Version 0.1).
 static func default_for(body: int) -> Dictionary:
+	var a := _default_base(body)
+	# Felder der neuen Figur (HumanFigure): stufenloses Geschlecht, Körper-/Gesichtsform, Haut-Details
+	a["masculine"] = 1.0 if body == 0 else 0.0
+	for k in SHAPE_SLIDERS:
+		a[k] = 0.5
+	a["freckles"] = 0.0
+	a["blush"] = 0.3
+	a["top_pattern"] = 0
+	return a
+
+
+static func _default_base(body: int) -> Dictionary:
 	if body == 1:
 		return {
 			"body": 1, "height": 0.5, "weight": 0.5, "muscle": 0.3,
@@ -96,8 +112,9 @@ static func sanitize(src: Dictionary) -> Dictionary:
 	for k in COLOR_KEYS:
 		a[k] = _to_color(a[k], default_for(body)[k])
 	a["body"] = body
-	for k in ["height", "weight", "muscle"]:
+	for k in ["height", "weight", "muscle", "masculine", "freckles", "blush"] + Array(SHAPE_SLIDERS):
 		a[k] = clampf(float(a[k]), 0.0, 1.0)
+	a["top_pattern"] = clampi(int(a["top_pattern"]), 0, PATTERN_NAMES.size() - 1)
 	a["hair"] = clampi(int(a["hair"]), 0, HAIR_NAMES.size() - 1)
 	a["top"] = clampi(int(a["top"]), 0, TOP_NAMES.size() - 1)
 	a["bottom"] = clampi(int(a["bottom"]), 0, BOTTOM_NAMES.size() - 1)

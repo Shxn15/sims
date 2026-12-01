@@ -1,0 +1,27 @@
+Projekt Leben – Lizenzen fremder bzw. generierter Assets
+=======================================================
+
+assets/characters/ (neue organische Figuren, Prototyp)
+------------------------------------------------------
+human.glb, human_hair.glb, human_morphs.json
+  Erzeugt per Skript mit tools/blender/build_human.py (Blender 4.5 LTS + MPFB 2.0.18).
+  * MPFB (MakeHuman Plugin for Blender) – Code GPL-3.0-or-later. Der Code wird NICHT mitgeliefert;
+    die damit erzeugten Meshes unterliegen nicht der GPL (Ausgabe frei nutzbar).
+  * MakeHuman-Basismesh (hm08), Morph-Targets, Rig-/Gewichtsdaten (in MPFB enthalten) – CC0 1.0.
+  * Augen (high-poly), Brauen (eyebrow001), Wimpern (eyelashes01), Zähne (teeth_base),
+    Zunge (tongue01) aus dem "MakeHuman System Assets"-Pack – CC0 1.0
+    ("explicitly released as CC0 in september 2020", Data Collection AB / Joel Palmius /
+    Jonas Hauquier), http://www.makehumancommunity.org
+  * T-Shirt, Jeans, Kleid, Sneaker, Frisuren "Bob" und "Kurz": selbst erstellt (Skripte in
+    tools/blender/), keine Fremd-Assets.
+
+textures/
+  cotton_jersey_*, denim_fabric_*, crepe_satin_*, leather_white_*  (diff/nor/rough, 1K)
+    Poly Haven – CC0 1.0 (https://polyhaven.com/license), geladen mit tools/blender/fetch_textures.py
+  skin_detail.png, skin_normal.png
+    abgeleitet aus "young_caucasian_female" (MakeHuman System Assets) – CC0 1.0;
+    Bart-Maske (Kanal B) selbst erzeugt.
+  eye_base.png  – aus "brown_eye.png" (MakeHuman System Assets) – CC0 1.0
+  brows.png     – aus "eyebrow001.png" (MakeHuman System Assets) – CC0 1.0
+  lashes.png    – aus "eyelashes01.png" (MakeHuman System Assets) – CC0 1.0
+  hair_strands.png – prozedural selbst erzeugt (tools/blender/hb_textures.py)
