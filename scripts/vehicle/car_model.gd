@@ -122,6 +122,7 @@ var _rims: Array[MeshInstance3D] = []
 var _plates: Array[Label3D] = []
 var _lights := Vector4.ZERO
 var _lost := {}
+var _last_steer := 0.0
 var _mat: ShaderMaterial              ## eigenes Material je Auto (Lack, Licht, Schaden)
 var _gmat: ShaderMaterial             ## eigenes Glasmaterial je Auto (Tönung, Risse)
 
@@ -580,13 +581,17 @@ func _update_lights_param() -> void:
 
 ## Visuelles Nachschwingen der Karosserie (lateral/longitudinal in m/s²).
 func update_sway(lat_accel: float, long_accel: float, steer_in: float, delta: float) -> void:
+	if not detailed:
+		return
 	var roll_target := clampf(-lat_accel * 0.011 + steer_in * 0.012, -0.1, 0.1)
 	var pitch_target := clampf(long_accel * 0.0075, -0.06, 0.06)
 	_roll_v += ((roll_target - _roll) * 70.0 - _roll_v * 9.0) * delta
 	_roll += _roll_v * delta
 	_pitch_v += ((pitch_target - _pitch) * 60.0 - _pitch_v * 8.5) * delta
 	_pitch += _pitch_v * delta
-	body_root.rotation = Vector3(_pitch, 0.0, _roll)
+	var r := Vector3(_pitch, 0.0, _roll)
+	if not r.is_equal_approx(body_root.rotation):
+		body_root.rotation = r
 
 
 func update_parts(_delta: float) -> void:
@@ -594,27 +599,32 @@ func update_parts(_delta: float) -> void:
 		return
 	for i in range(4):
 		var pv := wheel_nodes[i]
-		pv.position.y = wheel_heights[i]
-		pv.rotation.y = steer_visual if i < 2 else 0.0
-		wheel_spin_nodes[i].rotation.x = wheel_spin[i]
+		if pv.position.y != wheel_heights[i]:
+			pv.position.y = wheel_heights[i]
+		var sy := steer_visual if i < 2 else 0.0
+		if pv.rotation.y != sy:
+			pv.rotation.y = sy
+		if wheel_spin_nodes[i].rotation.x != wheel_spin[i]:
+			wheel_spin_nodes[i].rotation.x = wheel_spin[i]
 	var scissor: bool = CarShapes.PROFILES[kind].get("door_type", "") == "scissor"
 	for i in range(doors.size()):
 		var side := -1.0 if doors[i].position.x < 0.0 else 1.0
 		var t := smoothstep(0.0, 1.0, door_angles[i])
-		if scissor:
-			doors[i].rotation = Vector3(-1.25 * t, side * 0.18 * t, 0.0)
-		else:
-			doors[i].rotation = Vector3(0.0, side * DOOR_OPEN * t, 0.0)
+		var r := Vector3(-1.25 * t, side * 0.18 * t, 0.0) if scissor else Vector3(0.0, side * DOOR_OPEN * t, 0.0)
+		if doors[i].rotation != r:
+			doors[i].rotation = r
 	var tt := smoothstep(0.0, 1.0, trunk_open)
-	match String(CarShapes.PROFILES[kind]["trunk"]):
-		"tailgate":
-			trunk_node.rotation.x = PI * 0.5 * tt
-		_:
-			trunk_node.rotation.x = -1.15 * tt
-	hood_node.rotation.x = 1.05 * smoothstep(0.0, 1.0, hood_open)
-	var tilt: float = spec["steer_tilt"]
-	steering.rotation = Vector3(tilt, 0.0, 0.0)
-	steering.rotate_object_local(Vector3.BACK, steer_visual * 7.0)
+	var trx := PI * 0.5 * tt if String(CarShapes.PROFILES[kind]["trunk"]) == "tailgate" else -1.15 * tt
+	if trunk_node.rotation.x != trx:
+		trunk_node.rotation.x = trx
+	var hrx := 1.05 * smoothstep(0.0, 1.0, hood_open)
+	if hood_node.rotation.x != hrx:
+		hood_node.rotation.x = hrx
+	if steer_visual != _last_steer:
+		_last_steer = steer_visual
+		var tilt: float = spec["steer_tilt"]
+		steering.rotation = Vector3(tilt, 0.0, 0.0)
+		steering.rotate_object_local(Vector3.BACK, steer_visual * 7.0)
 
 
 ## Griffpunkte der Hände am Lenkrad (Weltkoordinaten).

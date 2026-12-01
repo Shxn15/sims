@@ -174,6 +174,9 @@ func set_home_car(car: Car) -> void:
 	Game.home_car_kind = car.kind
 	Game.home_car_paint = car.paint
 	Game.store_home_car(car)
+	if _home_label and is_instance_valid(_home_label):
+		_home_label.reparent(car, false)
+		_home_label.position = Vector3(0, 2.4, 0)
 
 
 # ============================================================================================

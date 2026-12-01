@@ -191,13 +191,18 @@ func _physics_process(delta: float) -> void:
 	if target != _door_target:
 		_door_target = target
 		Game.play_sfx("roller_door", global_transform * Vector3(0, DOOR_H, D * 0.5), -4.0)
-	door_open = move_toward(door_open, _door_target, delta / 2.4)
-	var s := lerpf(1.0, 0.04, door_open)
-	_door.scale = Vector3(1, s, 1)
-	_door_body.process_mode = Node.PROCESS_MODE_INHERIT
-	(_door_body.get_child(0) as CollisionShape3D).disabled = door_open > 0.5
+	if door_open != _door_target:
+		door_open = move_toward(door_open, _door_target, delta / 2.4)
+		var s := lerpf(1.0, 0.04, door_open)
+		_door.scale = Vector3(1, s, 1)
+		var cs := _door_body.get_child(0) as CollisionShape3D
+		if cs.disabled != (door_open > 0.5):
+			cs.disabled = door_open > 0.5
 	# Auto auf dem Stellplatz?
 	if menu_open:
+		return
+	if d > 40.0:
+		_armed = true
 		return
 	var car := player.vehicle as Car if player.is_driving() else null
 	if car == null or not bay_contains(car.global_position):

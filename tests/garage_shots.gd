@@ -81,7 +81,7 @@ func _run() -> void:
 		var paints := [Color(0.95, 0.38, 0.32), Color(0.98, 0.78, 0.1), Color(0.12, 0.38, 0.88), Color(0.2, 0.21, 0.23), Color(0.55, 0.88, 0.7)]
 		var setups := [
 			{"rims": 1, "finish": "metallic", "spoiler": 4, "front": 1},
-			{"rims": 3, "finish": "pearl", "spoiler": 2, "rim_color": 2, "hood": 1},
+			{"rims": 3, "finish": "pearl", "paint2": Color(0.98, 0.45, 0.1), "spoiler": 2, "rim_color": 2, "hood": 1},
 			{"rims": 6, "finish": "candy", "spoiler": 3, "front": 2, "rear": 2, "rim_color": 2, "skirts": 2},
 			{"rims": 7, "finish": "matte", "front": 3, "rear": 3, "rim_color": 2},
 			{"rims": 9, "finish": "gloss", "rim_color": 0},
@@ -91,15 +91,17 @@ func _run() -> void:
 			for k in setups[i]:
 				t.set(k, setups[i][k])
 			t.plate = "SO-%s %d" % [["AB", "GT", "XX", "PK", "FM"][i], 100 + i * 111]
-			var c: Car = world.vehicles.spawn_car(kinds[i], paints[i], Vector3(-182.0 + i * 6.0, y, 84.0), PI - 0.45, t)
+			var c: Car = world.vehicles.spawn_car(kinds[i], paints[i], Vector3(-178.4 + i * 4.3, y, 84.0 + absf(i - 2) * 0.9), PI - 0.42, t)
 			c.set_active(true)
+		world.hud.visible = false
 		await _phys(90)
 		if _want("lineup"):
-			_free_cam(Vector3(-171, y + 3.4, 98.5), Vector3(-170.5, y + 0.6, 84.0), 52.0)
+			_free_cam(Vector3(-169.6, y + 3.1, 99.5), Vector3(-169.8, y + 0.5, 85.2), 46.0)
 			await _shot("lineup")
 		if _want("lineup_rear"):
-			_free_cam(Vector3(-169, y + 3.0, 70.0), Vector3(-170.5, y + 0.6, 84.0), 52.0)
+			_free_cam(Vector3(-170.2, y + 3.1, 70.0), Vector3(-169.8, y + 0.5, 85.0), 46.0)
 			await _shot("lineup_rear")
+		world.hud.visible = true
 	# Außenansicht (Tor offen)
 	world.player.teleport(ws.entrance_point(5.0), ws.global_rotation.y)
 	await _phys(200)

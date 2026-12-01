@@ -19,8 +19,8 @@ lässt sich öffnen, und die **Reifengeräusche** beim Lenken wurden komplett ü
 | ![Innen](docs/screenshots/v04_interior.jpg) | ![Motor](docs/screenshots/v04_menu_perf.jpg) | ![Lack](docs/screenshots/v04_menu_paint.jpg) |
 | **Felgen** | **Innenraum: Luxussitze** | **Unterbodenbeleuchtung** |
 | ![Felgen](docs/screenshots/v04_menu_rims.jpg) | ![Sitze](docs/screenshots/v04_menu_interior.jpg) | ![Neon](docs/screenshots/v04_menu_neon.jpg) |
-| **Getuntes Auto am Abend** | **Unfall: Beulen, Teile ab, Rauch** | **Frontschürze** |
-| ![Abend](docs/screenshots/v04_tuned_dusk.jpg) | ![Unfall](docs/screenshots/v04_crash.jpg) | ![Front](docs/screenshots/v04_menu_front.jpg) |
+| **Lackart (Perlmutt, Metallic, Matt …)** | **Fertig getunt** | **Unfall: Beulen, Teile ab, Rauch** |
+| ![Lackart](docs/screenshots/v04_menu_finish.jpg) | ![Getunt](docs/screenshots/v04_menu_tuned.jpg) | ![Unfall](docs/screenshots/v04_crash.jpg) |
 
 ---
 
