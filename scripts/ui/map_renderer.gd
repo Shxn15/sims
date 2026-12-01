@@ -133,6 +133,8 @@ func _draw_map() -> void:
 				fill = Color(0.88, 0.85, 0.75)
 			"fastfood":
 				fill = Color(0.98, 0.72, 0.55)
+			"workshop":
+				fill = Color(0.95, 0.7, 0.4)
 			"deco":
 				fill = Color(0.99, 0.82, 0.86)
 			"tower":
@@ -243,6 +245,8 @@ func _draw_map() -> void:
 				_poi(p2, "Aussichtspunkt", Color(0.6, 0.45, 0.25))
 			"fastfood":
 				_poi(p2, "Sonnen-Burger", Color(0.92, 0.35, 0.2))
+			"workshop":
+				_poi(p2, "Werkstatt", Color(0.85, 0.45, 0.1))
 			"promenade":
 				_poi(p2 + Vector2(0, -6), "Palmenpromenade", Color(0.95, 0.45, 0.55))
 			"harbor":

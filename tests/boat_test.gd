@@ -81,7 +81,7 @@ func test_world() -> void:
 	var kinds := {}
 	for c in world.vehicles.cars:
 		kinds[c.kind] = int(kinds.get(c.kind, 0)) + 1
-	_check("Autotypen: Kleinwagen, Sportwagen, Pickup, Familienvan", kinds.size() == 4 and kinds.get("sports", 0) >= 3 and kinds.get("pickup", 0) >= 3 and kinds.get("family", 0) >= 3, str(kinds))
+	_check("Autotypen: Kleinwagen, Sportwagen, Supersportwagen, Pickup, Familienvan", kinds.size() == 5 and kinds.get("sports", 0) >= 3 and kinds.get("pickup", 0) >= 3 and kinds.get("family", 0) >= 3, str(kinds))
 	# Schwimmen die Boote?
 	await _frames(120)
 	var j := _boat("jetski", "harbor")

@@ -40,6 +40,7 @@ var _lod: MeshInstance3D
 var _detail_root: Node3D
 
 static var _meshes := {}
+var _mat: ShaderMaterial
 
 
 func build(color: Color, boat_kind: String) -> void:
@@ -47,7 +48,11 @@ func build(color: Color, boat_kind: String) -> void:
 	spec = SPECS[kind]
 	paint = color
 	var meshes := _ensure(kind)
-	var mat := CarModel.car_material()
+	_mat = CarModel.car_material().duplicate() as ShaderMaterial
+	_mat.set_shader_parameter("paint", Vector3(paint.r, paint.g, paint.b))
+	_mat.set_shader_parameter("interior", Vector4(1.0, 1.0, 1.0, 1.0))
+	_mat.set_shader_parameter("paint2_fx", Vector4(1, 1, 1, 0))
+	var mat := _mat
 	body = Node3D.new()
 	body.name = "Body"
 	add_child(body)
@@ -89,7 +94,6 @@ func _part(parent: Node3D, mesh: Mesh, mat: Material) -> MeshInstance3D:
 	mi.material_override = mat
 	parent.add_child(mi)
 	_geoms.append(mi)
-	mi.set_instance_shader_parameter("paint", paint)
 	return mi
 
 
@@ -100,8 +104,8 @@ func set_detailed(on: bool) -> void:
 
 
 func set_lights(head: float) -> void:
-	for g in _geoms:
-		g.set_instance_shader_parameter("head_light", head)
+	if _mat:
+		_mat.set_shader_parameter("lights", Vector4(head, 0.0, 0.0, 0.0))
 
 
 func update_parts(_delta: float) -> void:

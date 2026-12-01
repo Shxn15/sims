@@ -12,7 +12,7 @@ const PAINTS: Array[Color] = [
 const SPORT_PAINTS: Array[Color] = [Color(0.95, 0.15, 0.12), Color(0.98, 0.78, 0.1), Color(0.15, 0.15, 0.17), Color(0.2, 0.45, 0.95), Color(0.98, 0.98, 0.96), Color(0.98, 0.45, 0.1)]
 const HOME_PAINT := Color(0.18, 0.78, 0.86)
 ## Zufällige Typen für Parkplätze ohne Vorgabe (Gewichte)
-const TYPE_WEIGHTS := [["compact", 0.46], ["family", 0.24], ["pickup", 0.16], ["sports", 0.14]]
+const TYPE_WEIGHTS := [["compact", 0.42], ["family", 0.22], ["pickup", 0.16], ["sports", 0.12], ["super", 0.08]]
 
 var cars: Array[Car] = []
 var boats: Array[Boat] = []
@@ -47,9 +47,14 @@ func spawn_from_plan(p: CityPlan) -> void:
 		elif kind == "":
 			kind = _random_kind()
 		var paint := _random_paint(kind)
+		var t: CarTuning
 		if home:
 			paint = Game.home_car_paint
-		var car := spawn_car(kind, paint, spot["pos"], float(spot["yaw"]))
+			t = Game.home_tuning()
+		else:
+			t = CarTuning.create(kind, paint)
+			t.randomize_visual(_rng, false)
+		var car := spawn_car(kind, paint, spot["pos"], float(spot["yaw"]), t)
 		car.is_home_car = home
 		if home:
 			home_car = car
@@ -70,6 +75,38 @@ func spawn_from_plan(p: CityPlan) -> void:
 		home_car.add_child(_home_label)
 
 
+func _ready() -> void:
+	add_to_group("interaction_providers")
+
+
+## Interaktion zu Fuß: Kofferraum am Heck öffnen/schließen
+func query_interaction(p: Player) -> Dictionary:
+	if p == null or p.state != Player.State.NORMAL or p.carrying != null:
+		return {}
+	var best: Car = null
+	var best_d := 1.5
+	for c in cars:
+		if c.global_position.distance_to(p.global_position) > 6.0 or absf(c.forward_speed) > 0.5 or c.model == null:
+			continue
+		if c.tuning and "trunk" in c.tuning.lost_parts:
+			continue
+		var sp: Dictionary = CarModel.SPECS[c.kind]
+		var rear := c.global_transform * Vector3(0, 0.0, float(sp["half_l"]) + 0.35)
+		var d := Vector2(rear.x - p.global_position.x, rear.z - p.global_position.z).length()
+		if d < best_d and absf(rear.y - p.global_position.y) < 1.5:
+			best_d = d
+			best = c
+	if best == null:
+		return {}
+	var car := best
+	var open := car.trunk_target > 0.5
+	var noun := "Ladeklappe" if car.kind == "pickup" else ("Motorabdeckung" if car.kind == "super" else "Kofferraum")
+	return {"text": "[E] %s %s" % [noun, "schließen" if open else "öffnen"], "dist": best_d, "action": func() -> void:
+		car.trunk_target = 0.0 if open else 1.0
+		if not open:
+			Game.play_sfx("car_door_open", car.global_position, -4.0, 0.9)}
+
+
 func _random_kind() -> String:
 	var r := _rng.randf()
 	var acc := 0.0
@@ -81,15 +118,18 @@ func _random_kind() -> String:
 
 
 func _random_paint(kind: String) -> Color:
-	if kind == "sports":
+	if kind == "sports" or kind == "super":
 		return SPORT_PAINTS[_rng.randi() % SPORT_PAINTS.size()]
 	return PAINTS[_rng.randi() % PAINTS.size()]
 
 
-func spawn_car(kind: String, paint: Color, pos: Vector3, yaw: float) -> Car:
+func spawn_car(kind: String, paint: Color, pos: Vector3, yaw: float, tuning: CarTuning = null) -> Car:
 	var car := Car.new()
-	car.apply_kind(kind)
 	car.paint = paint
+	if tuning != null and tuning.kind == kind:
+		car.tuning = tuning
+	car.apply_kind(kind)
+	car.tuning.paint = paint
 	add_child(car)
 	car.place(pos, yaw)
 	car.impact.connect(_on_impact.bind(car))
@@ -115,8 +155,11 @@ func replace_home_car(kind: String, paint: Color) -> Car:
 	if home_car:
 		cars.erase(home_car)
 		home_car.queue_free()
-	home_car = spawn_car(kind, paint, pos, yaw)
+	var t := CarTuning.create(kind, paint)
+	t.plate = Game.home_tuning().plate if Game.home_car_kind == kind else CarTuning.random_plate(_rng)
+	home_car = spawn_car(kind, paint, pos, yaw, t)
 	home_car.is_home_car = true
+	Game.store_home_car(home_car)
 	return home_car
 
 
@@ -130,6 +173,7 @@ func set_home_car(car: Car) -> void:
 	car.is_home_car = true
 	Game.home_car_kind = car.kind
 	Game.home_car_paint = car.paint
+	Game.store_home_car(car)
 
 
 # ============================================================================================
@@ -217,7 +261,7 @@ func _deliver() -> void:
 		if spot.is_empty():
 			spot = delivery_spot
 	if home_car == null or not is_instance_valid(home_car):
-		home_car = spawn_car(Game.home_car_kind, Game.home_car_paint, spot["pos"], spot["yaw"])
+		home_car = spawn_car(Game.home_car_kind, Game.home_car_paint, spot["pos"], spot["yaw"], Game.home_tuning())
 		home_car.is_home_car = true
 	# Insassen (sollte es nicht geben) aussteigen lassen
 	for o in home_car.occupants:

@@ -1347,6 +1347,14 @@ func _door_in_use_by_other(v: Vehicle, door: int) -> bool:
 
 
 func _drive_inputs(v: Vehicle) -> void:
+	if controlled and busy:
+		# z. B. im Werkstatt-Menü: Auto steht
+		v.throttle_in = 0.0
+		v.brake_in = 0.0
+		v.steer_in = 0.0
+		v.handbrake_in = true
+		v.horn_in = false
+		return
 	if controlled:
 		v.throttle_in = Input.get_action_strength("move_forward")
 		v.brake_in = Input.get_action_strength("move_back")

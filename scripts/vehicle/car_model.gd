@@ -1,59 +1,75 @@
 class_name CarModel
 extends Node3D
-## Prozedurale Cartoon-Autos in vier Varianten: Kleinwagen ("compact"), Sportwagen ("sports"),
-## Pickup-Truck ("pickup") und Familienvan ("family"). Ursprung = Boden in der Mitte, vorne = -Z, rechts = +X.
+## Detailliertes, prozedurales Automodell (v0.4) in fünf Varianten: Kleinwagen ("compact"), Sportwagen
+## ("sports", GT-Coupé), Supersportwagen ("super", Keil mit Scherentüren), Pickup-Truck ("pickup") und
+## Familienvan ("family"). Ursprung = Boden in der Mitte, vorne = -Z, rechts = +X.
 ##
 ## Aufbau:
-##  - "Body" (schwenkt bei Kurven/Bremsen leicht mit): Karosserie, Innenraum, Türen, Lenkrad, Glas, Sitze
-##  - 4 Räder (federn ein/aus, drehen, vordere lenken)
-##  - Für geparkte, entfernte Autos ein einziges zusammengefügtes Mesh (1 Draw-Call)
-## Alle Meshes werden je Typ einmal erzeugt und von allen Autos geteilt; die Lackfarbe ist ein Instanz-Parameter.
+##  - "Body" schwenkt bei Kurven/Bremsen leicht mit: Karosserie, Glas, Innenraum, Sitze, Türen (mit
+##    Fenstern und Spiegeln), Motorhaube, Kofferraum/Heckklappe/Ladeklappe, Stoßstangen, Anbauteile.
+##  - 4 Räder (federn, drehen, vordere lenken) mit Reifen, Felge, Bremsscheibe und Bremssattel.
+##  - Für entfernte Autos ein einziges zusammengefügtes Mesh (1 Draw-Call).
+## Die Optik kommt aus einer CarTuning-Konfiguration (Lack, Lackart, Felgen, Anbauteile, Innenraum, Licht,
+## Neon, Tönung). Schäden: Beulen (Verformung der Meshes), Kratzer (Shader), abfallende Teile.
 
-const M := preload("res://scripts/city/mesh_builder.gd")
-const DOOR_OPEN := 1.2                               ## Öffnungswinkel (rad), Hinterkante schwenkt nach außen
+const DOOR_OPEN := 1.2                               ## Öffnungswinkel (rad)
 
-## Geometrie-Daten je Autotyp (Sitze: Hüftpunkt, Tür; Türen: Scharnier, Länge, Seite)
+## Spielrelevante Maße je Autotyp (Sitze: Hüftpunkt, Tür; Türen: Scharnier, Länge)
 const SPECS := {
 	"compact": {
-		"name": "Kleinwagen", "wheel_r": 0.36, "wheel_w": 0.25, "half_w": 0.87, "half_l": 2.07, "pivot": Vector3(0, 0.55, 0),
-		"wheels": [Vector3(-0.79, 0.0, -1.22), Vector3(0.79, 0.0, -1.22), Vector3(-0.79, 0.0, 1.23), Vector3(0.79, 0.0, 1.23)],
-		"doors": [[Vector3(-0.83, 0.30, -0.64), 1.16], [Vector3(0.83, 0.30, -0.64), 1.16]],
+		"name": "Kleinwagen", "wheel_r": 0.35, "wheel_w": 0.23, "half_w": 0.9, "half_l": 2.02, "pivot": Vector3(0, 0.55, 0),
+		"wheels": [Vector3(-0.76, 0.0, -1.27), Vector3(0.76, 0.0, -1.27), Vector3(-0.76, 0.0, 1.25), Vector3(0.76, 0.0, 1.25)],
+		"doors": [[Vector3(-0.86, 0.3, -0.62), 1.12], [Vector3(0.86, 0.3, -0.62), 1.12]],
 		"seats": [[Vector3(-0.38, 0.66, 0.24), 0], [Vector3(0.38, 0.66, 0.24), 1], [Vector3(-0.36, 0.69, 0.98), 0], [Vector3(0.36, 0.69, 0.98), 1]],
-		"steer": Vector3(-0.38, 1.0, -0.3), "steer_tilt": 0.42, "lights_z": -1.98, "lights_y": 0.72, "lights_x": 0.56,
-		"col": [[Vector3(0, 0.68, 0), Vector3(1.74, 0.62, 3.9)], [Vector3(0, 1.3, 0.28), Vector3(1.46, 0.66, 1.62)]],
+		"steer": Vector3(-0.38, 1.0, -0.3), "steer_tilt": 0.42, "lights_z": -1.98, "lights_y": 0.8, "lights_x": 0.58,
+		"col": [[Vector3(0, 0.66, 0), Vector3(1.76, 0.78, 3.98)], [Vector3(0, 1.3, 0.32), Vector3(1.36, 0.62, 1.7)]],
 		"max_kmh": 180.0,
 	},
 	"sports": {
-		"name": "Sportwagen", "wheel_r": 0.37, "wheel_w": 0.31, "half_w": 0.99, "half_l": 2.27, "pivot": Vector3(0, 0.5, 0),
-		"wheels": [Vector3(-0.85, 0.0, -1.38), Vector3(0.85, 0.0, -1.38), Vector3(-0.87, 0.0, 1.34), Vector3(0.87, 0.0, 1.34)],
-		"doors": [[Vector3(-0.97, 0.3, -0.62), 1.28], [Vector3(0.97, 0.3, -0.62), 1.28]],
+		"name": "Sportwagen", "wheel_r": 0.36, "wheel_w": 0.3, "half_w": 1.02, "half_l": 2.27, "pivot": Vector3(0, 0.5, 0),
+		"wheels": [Vector3(-0.85, 0.0, -1.4), Vector3(0.85, 0.0, -1.4), Vector3(-0.87, 0.0, 1.36), Vector3(0.87, 0.0, 1.36)],
+		"doors": [[Vector3(-0.95, 0.24, -0.6), 1.28], [Vector3(0.95, 0.24, -0.6), 1.28]],
 		"seats": [[Vector3(-0.4, 0.47, 0.34), 0], [Vector3(0.4, 0.47, 0.34), 1]],
-		"steer": Vector3(-0.4, 0.82, -0.24), "steer_tilt": 0.55, "lights_z": -2.2, "lights_y": 0.62, "lights_x": 0.62,
-		"col": [[Vector3(0, 0.55, 0), Vector3(1.94, 0.55, 4.45)], [Vector3(0, 1.0, 0.35), Vector3(1.42, 0.45, 1.6)]],
+		"steer": Vector3(-0.4, 0.82, -0.22), "steer_tilt": 0.55, "lights_z": -2.18, "lights_y": 0.62, "lights_x": 0.62,
+		"col": [[Vector3(0, 0.53, 0), Vector3(1.96, 0.62, 4.5)], [Vector3(0, 1.0, 0.4), Vector3(1.28, 0.45, 1.5)]],
 		"max_kmh": 280.0,
 	},
+	"super": {
+		"name": "Supersportwagen", "wheel_r": 0.37, "wheel_w": 0.32, "half_w": 1.05, "half_l": 2.32, "pivot": Vector3(0, 0.45, 0),
+		"wheels": [Vector3(-0.87, 0.0, -1.42), Vector3(0.87, 0.0, -1.42), Vector3(-0.9, 0.0, 1.38), Vector3(0.9, 0.0, 1.38)],
+		"doors": [[Vector3(-0.96, 0.22, -0.78), 1.4], [Vector3(0.96, 0.22, -0.78), 1.4]],
+		"seats": [[Vector3(-0.42, 0.4, 0.3), 0], [Vector3(0.42, 0.4, 0.3), 1]],
+		"steer": Vector3(-0.42, 0.74, -0.28), "steer_tilt": 0.62, "lights_z": -2.22, "lights_y": 0.5, "lights_x": 0.66,
+		"col": [[Vector3(0, 0.48, 0), Vector3(2.0, 0.6, 4.58)], [Vector3(0, 0.95, 0.4), Vector3(1.28, 0.42, 1.6)]],
+		"max_kmh": 340.0,
+	},
 	"pickup": {
-		"name": "Pickup-Truck", "wheel_r": 0.47, "wheel_w": 0.33, "half_w": 1.02, "half_l": 2.85, "pivot": Vector3(0, 0.95, 0),
-		"wheels": [Vector3(-0.88, 0.0, -1.7), Vector3(0.88, 0.0, -1.7), Vector3(-0.88, 0.0, 1.72), Vector3(0.88, 0.0, 1.72)],
-		"doors": [[Vector3(-1.0, 0.62, -1.12), 1.04], [Vector3(1.0, 0.62, -1.12), 1.04], [Vector3(-1.0, 0.62, -0.06), 0.98], [Vector3(1.0, 0.62, -0.06), 0.98]],
+		"name": "Pickup-Truck", "wheel_r": 0.47, "wheel_w": 0.33, "half_w": 1.07, "half_l": 2.9, "pivot": Vector3(0, 0.95, 0),
+		"wheels": [Vector3(-0.88, 0.0, -1.72), Vector3(0.88, 0.0, -1.72), Vector3(-0.88, 0.0, 1.74), Vector3(0.88, 0.0, 1.74)],
+		"doors": [[Vector3(-1.02, 0.62, -1.12), 1.04], [Vector3(1.02, 0.62, -1.12), 1.04], [Vector3(-1.02, 0.62, -0.06), 0.98], [Vector3(1.02, 0.62, -0.06), 0.98]],
 		"seats": [[Vector3(-0.45, 1.14, -0.42), 0], [Vector3(0.45, 1.14, -0.42), 1], [Vector3(-0.45, 1.16, 0.5), 2], [Vector3(0.45, 1.16, 0.5), 3]],
-		"steer": Vector3(-0.45, 1.5, -0.96), "steer_tilt": 0.55, "lights_z": -2.84, "lights_y": 1.22, "lights_x": 0.68,
-		"col": [[Vector3(0, 1.0, 0), Vector3(2.0, 0.9, 5.6)], [Vector3(0, 1.72, -0.12), Vector3(1.82, 0.55, 2.05)]],
+		"steer": Vector3(-0.45, 1.5, -0.96), "steer_tilt": 0.55, "lights_z": -2.84, "lights_y": 1.14, "lights_x": 0.74,
+		"col": [[Vector3(0, 1.0, 0), Vector3(2.04, 0.9, 5.8)], [Vector3(0, 1.72, -0.14), Vector3(1.8, 0.6, 2.1)]],
 		"max_kmh": 190.0,
 	},
 	"family": {
-		"name": "Familienvan", "wheel_r": 0.39, "wheel_w": 0.27, "half_w": 0.96, "half_l": 2.47, "pivot": Vector3(0, 0.75, 0),
-		"wheels": [Vector3(-0.85, 0.0, -1.48), Vector3(0.85, 0.0, -1.48), Vector3(-0.85, 0.0, 1.5), Vector3(0.85, 0.0, 1.5)],
+		"name": "Familienvan", "wheel_r": 0.39, "wheel_w": 0.26, "half_w": 0.98, "half_l": 2.47, "pivot": Vector3(0, 0.75, 0),
+		"wheels": [Vector3(-0.84, 0.0, -1.5), Vector3(0.84, 0.0, -1.5), Vector3(-0.84, 0.0, 1.5), Vector3(0.84, 0.0, 1.5)],
 		"doors": [[Vector3(-0.95, 0.42, -1.38), 1.08], [Vector3(0.95, 0.42, -1.38), 1.08], [Vector3(-0.95, 0.42, -0.24), 1.12], [Vector3(0.95, 0.42, -0.24), 1.12]],
 		"seats": [[Vector3(-0.43, 0.84, -0.52), 0], [Vector3(0.43, 0.84, -0.52), 1], [Vector3(-0.5, 0.86, 0.62), 2], [Vector3(0.5, 0.86, 0.62), 3], [Vector3(0.0, 0.86, 0.62), 3]],
-		"steer": Vector3(-0.43, 1.22, -1.05), "steer_tilt": 0.62, "lights_z": -2.44, "lights_y": 0.86, "lights_x": 0.62,
-		"col": [[Vector3(0, 0.78, 0), Vector3(1.9, 0.75, 4.9)], [Vector3(0, 1.5, 0.35), Vector3(1.8, 0.8, 3.5)]],
+		"steer": Vector3(-0.43, 1.22, -1.05), "steer_tilt": 0.62, "lights_z": -2.44, "lights_y": 0.94, "lights_x": 0.64,
+		"col": [[Vector3(0, 0.78, 0), Vector3(1.92, 0.78, 4.94)], [Vector3(0, 1.5, 0.4), Vector3(1.72, 0.76, 3.6)]],
 		"max_kmh": 190.0,
 	},
 }
 
+## Teile, die abfallen können -> Knotenname
+const DETACH_NODES := {"bumper_f": "BumperF", "bumper_r": "BumperR", "hood": "Hood", "trunk": "Trunk", "mirror_l": "MirrorL",
+	"mirror_r": "MirrorR", "spoiler": "Spoiler", "door_0": "Door0", "door_1": "Door1"}
+
 var kind := "compact"
 var spec: Dictionary = SPECS["compact"]
+var tuning: CarTuning
 var paint := Color(0.9, 0.35, 0.3)
 var body_root: Node3D          ## schwenkt
 var body: Node3D               ## Inhalt (um den Drehpunkt verschoben)
@@ -70,6 +86,9 @@ var detailed := true
 var head_lights: Array[SpotLight3D] = []
 var wheel_r := 0.36
 var wheels: Array[Vector3] = []
+var trunk_open := 0.0          ## 0 = zu, 1 = offen (Kofferraum / Heckklappe / Ladeklappe)
+var hood_open := 0.0           ## Motorhaube (nur in der Werkstatt)
+var ride_drop := 0.0           ## Tieferlegung (m) – Räder sitzen höher im Radkasten
 
 ## Öffnung der Fahrertür (0 = zu, 1 = offen) – Kurzform für door_angles[0]
 var door_angle: float:
@@ -82,13 +101,33 @@ var steer_visual := 0.0        ## rad, Vorderräder
 var wheel_heights: Array[float] = [0.36, 0.36, 0.36, 0.36]
 var wheel_spin: Array[float] = [0.0, 0.0, 0.0, 0.0]
 
+var hood_node: Node3D
+var trunk_node: Node3D
+var bumper_f: Node3D
+var bumper_r: Node3D
+var neon_root: Node3D
+var _neon_light: OmniLight3D
 var _roll := 0.0
 var _roll_v := 0.0
 var _pitch := 0.0
 var _pitch_v := 0.0
 var _geoms: Array[GeometryInstance3D] = []
+var _glass: Array[GeometryInstance3D] = []
+var _deformable: Array[MeshInstance3D] = []
+var _variant_nodes: Array[Node] = []
+var _calipers: Array[MeshInstance3D] = []
+var _discs: Array[MeshInstance3D] = []
+var _tires: Array[MeshInstance3D] = []
+var _rims: Array[MeshInstance3D] = []
+var _plates: Array[Label3D] = []
+var _lights := Vector4.ZERO
+var _lost := {}
+var _mat: ShaderMaterial              ## eigenes Material je Auto (Lack, Licht, Schaden)
+var _gmat: ShaderMaterial             ## eigenes Glasmaterial je Auto (Tönung, Risse)
 
+static var _gens := {}         ## Typ -> CarBodyGen
 static var _meshes := {}       ## Typ -> {Name -> Mesh}
+static var _variant_meshes := {}
 static var _material: ShaderMaterial
 static var _glass_material: ShaderMaterial
 
@@ -103,8 +142,7 @@ static func car_material() -> ShaderMaterial:
 static func glass_material() -> ShaderMaterial:
 	if _glass_material == null:
 		_glass_material = ShaderMaterial.new()
-		_glass_material.shader = load("res://shaders/city_glass.gdshader")
-		_glass_material.set_shader_parameter("tint", Color(0.55, 0.7, 0.82, 0.35))
+		_glass_material.shader = load("res://shaders/car_glass.gdshader")
 	return _glass_material
 
 
@@ -112,17 +150,82 @@ static func type_name(k: String) -> String:
 	return SPECS.get(k, SPECS["compact"])["name"]
 
 
+static func generator(k: String) -> CarBodyGen:
+	_ensure_meshes(k)
+	return _gens[k]
+
+
+static func _ensure_meshes(k: String) -> Dictionary:
+	if _meshes.has(k):
+		return _meshes[k]
+	var g := CarBodyGen.new(k)
+	g.build()
+	var lodm := g.build_lod()
+	# Rahmen der Spiegel merken, bevor commit_all die Builder umrechnet
+	var out := g.commit_all()
+	out["lod"] = lodm
+	_gens[k] = g
+	_meshes[k] = out
+	return out
+
+
+## Variante als Mesh (gecacht): key z. B. "hood_2"
+static func variant_mesh(k: String, key: String, frame_name: String, maker: Callable) -> Mesh:
+	var full := "%s/%s/%s" % [k, key, frame_name]
+	if _variant_meshes.has(full):
+		return _variant_meshes[full]
+	var g := generator(k)
+	var b: MeshBuilder = maker.call(g)
+	var m: Mesh = null
+	if b != null and not b.is_empty():
+		CarBodyGen.finish_builder(b, g.frames.get(frame_name, Transform3D()))
+		m = b.commit()
+	_variant_meshes[full] = m
+	return m
+
+
+## Carbon-Haube: Kopie der Serienhaube mit Carbon-Material
+static func carbon_hood(k: String) -> Mesh:
+	var full := "%s/hood_carbon" % k
+	if _variant_meshes.has(full):
+		return _variant_meshes[full]
+	var src: Mesh = _ensure_meshes(k)["hood"]
+	var arrays := src.surface_get_arrays(0)
+	var uv2: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+	for i in range(uv2.size()):
+		if int(uv2[i].x + 0.5) == CarBodyGen.PAINT:
+			uv2[i].x = CarBodyGen.CARBON
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_variant_meshes[full] = m
+	return m
+
+
+# ============================================================================================
+# Aufbau
+# ============================================================================================
+
+## Kompatibilität: Auto mit Serien-Optik in einer Farbe
 func build(color: Color, car_kind := "compact") -> void:
-	kind = car_kind if SPECS.has(car_kind) else "compact"
+	build_tuned(CarTuning.create(car_kind, color))
+
+
+func build_tuned(t: CarTuning) -> void:
+	tuning = t
+	kind = t.kind if SPECS.has(t.kind) else "compact"
 	spec = SPECS[kind]
-	paint = color
+	paint = t.paint
 	wheel_r = spec["wheel_r"]
 	wheels.clear()
 	for w in spec["wheels"]:
 		wheels.append(w)
 	wheel_heights = [wheel_r, wheel_r, wheel_r, wheel_r]
 	var meshes := _ensure_meshes(kind)
-	var mat := car_material()
+	var g := generator(kind)
+	_mat = car_material().duplicate() as ShaderMaterial
+	_gmat = glass_material().duplicate() as ShaderMaterial
+	var mat := _mat
 	lod = MeshInstance3D.new()
 	lod.name = "LOD"
 	lod.mesh = meshes["lod"]
@@ -140,30 +243,50 @@ func build(color: Color, car_kind := "compact") -> void:
 	body = Node3D.new()
 	body.position = -pivot
 	body_root.add_child(body)
-	_part(body, meshes["body"], mat)
+	_part(body, meshes["body"], mat, true)
 	_part(body, meshes["interior"], mat).visibility_range_end = 45.0
-	var gl := _part(body, meshes["glass"], glass_material())
-	gl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var di := 0
-	for d in spec["doors"]:
-		var hinge: Vector3 = d[0]
+	if meshes.has("under"):
+		_part(body, meshes["under"], mat).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if meshes.has("glass"):
+		_glass_part(body, meshes["glass"])
+	# Türen
+	for di in range(spec["doors"].size()):
 		var door := Node3D.new()
 		door.name = "Door%d" % di
-		door.position = hinge
+		door.transform = g.frames.get("door_%d" % di, Transform3D())
 		body.add_child(door)
-		var side := "r" if hinge.x > 0.0 else "l"
-		_part(door, meshes["door_%d_%s" % [di, side]], mat)
-		var dg := _part(door, meshes["door_glass_%d_%s" % [di, side]], glass_material())
-		dg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if meshes.has("door_%d" % di):
+			_part(door, meshes["door_%d" % di], mat, true)
+		if meshes.has("door_glass_%d" % di):
+			_glass_part(door, meshes["door_glass_%d" % di])
 		doors.append(door)
 		door_angles.append(0.0)
-		di += 1
+	# Spiegel an den Vordertüren
+	for mn: String in ["mirror_l", "mirror_r"]:
+		if not meshes.has(mn):
+			continue
+		var di: int = g.mirror_door.get(mn, 0)
+		var holder := Node3D.new()
+		holder.name = "MirrorL" if mn == "mirror_l" else "MirrorR"
+		var mf: Transform3D = g.frames[mn]
+		var parent := doors[di] if di < doors.size() else body
+		holder.transform = (parent.transform.affine_inverse() if parent != body else Transform3D()) * mf
+		parent.add_child(holder)
+		_part(holder, meshes[mn], mat, true)
+	# Haube, Kofferraum, Stoßstangen
+	hood_node = _part_node("Hood", "hood", meshes, g)
+	trunk_node = _part_node("Trunk", "trunk", meshes, g)
+	if meshes.has("trunk_glass"):
+		_glass_part(trunk_node, meshes["trunk_glass"])
+	bumper_f = _part_node("BumperF", "bumper_f", meshes, g)
+	bumper_r = _part_node("BumperR", "bumper_r", meshes, g)
+	# Lenkrad und Sitzpunkte
 	steering = Node3D.new()
 	steering.name = "Steering"
 	steering.position = spec["steer"]
 	steering.rotation.x = spec["steer_tilt"]
 	body.add_child(steering)
-	_part(steering, meshes["steering"], mat)
+	_part(steering, CarPartsGen.steering_mesh(), mat)
 	var si := 0
 	for st in spec["seats"]:
 		var sn := Node3D.new()
@@ -173,6 +296,7 @@ func build(color: Color, car_kind := "compact") -> void:
 		seat_nodes.append(sn)
 		si += 1
 	seat = seat_nodes[0]
+	# Räder
 	for i in range(4):
 		var pv := Node3D.new()
 		pv.name = "Wheel%d" % i
@@ -180,48 +304,262 @@ func build(color: Color, car_kind := "compact") -> void:
 		dynamic_root.add_child(pv)
 		var spin := Node3D.new()
 		pv.add_child(spin)
-		var w := _part(spin, meshes["wheel"], mat)
-		if wheels[i].x > 0.0:
-			w.rotation.y = PI
 		wheel_nodes.append(pv)
 		wheel_spin_nodes.append(spin)
+	neon_root = Node3D.new()
+	neon_root.name = "Neon"
+	dynamic_root.add_child(neon_root)
+	_build_variants()
+	_apply_params()
 	set_detailed(false)
 
 
-func _part(parent: Node3D, mesh: Mesh, mat: Material) -> MeshInstance3D:
+func _part_node(node_name: String, part: String, meshes: Dictionary, g: CarBodyGen) -> Node3D:
+	var n := Node3D.new()
+	n.name = node_name
+	n.transform = g.frames.get(part, Transform3D())
+	body.add_child(n)
+	if meshes.has(part):
+		_part(n, meshes[part], _mat, true)
+	return n
+
+
+func _part(parent: Node3D, mesh: Mesh, mat: Material, deformable := false) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.material_override = mat
 	parent.add_child(mi)
-	_geoms.append(mi)
-	mi.set_instance_shader_parameter("paint", paint)
+	if deformable:
+		_deformable.append(mi)
 	return mi
+
+
+func _glass_part(parent: Node3D, mesh: Mesh) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = _gmat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	return mi
+
+
+## Tuning-abhängige Teile (neu) aufbauen: Felgen, Bremsen, Haube, Schürzen, Spoiler, Schweller, Sitze, Neon
+func _build_variants() -> void:
+	for n in _variant_nodes:
+		if is_instance_valid(n):
+			if n is GeometryInstance3D:
+				_geoms.erase(n)
+			if n is MeshInstance3D:
+				_deformable.erase(n)
+			n.queue_free()
+	_variant_nodes.clear()
+	_calipers.clear()
+	_discs.clear()
+	_tires.clear()
+	_rims.clear()
+	for p in _plates:
+		if is_instance_valid(p):
+			p.queue_free()
+	_plates.clear()
+	var t := tuning
+	var mat := _mat
+	var g := generator(kind)
+	var k := kind
+	# Räder
+	var rr := wheel_r * CarPartsGen.rim_ratio(kind)
+	var ww: float = spec["wheel_w"]
+	for i in range(4):
+		var spin := wheel_spin_nodes[i]
+		var flip := wheels[i].x < 0.0
+		var holder := Node3D.new()
+		holder.rotation.y = PI if flip else 0.0
+		spin.add_child(holder)
+		_variant_nodes.append(holder)
+		_tires.append(_vpart(holder, CarPartsGen.tire_mesh(wheel_r, ww, rr), mat))
+		_rims.append(_vpart(holder, CarPartsGen.rim_mesh(t.rims, rr, ww), mat))
+		var disc := _vpart(holder, CarPartsGen.disc_mesh(rr, t.level("brakes")), mat)
+		disc.position.x = -0.03
+		_discs.append(disc)
+		var ch := Node3D.new()
+		ch.rotation.y = PI if flip else 0.0
+		wheel_nodes[i].add_child(ch)
+		_variant_nodes.append(ch)
+		var cal := _vpart(ch, CarPartsGen.caliper_mesh(rr, t.level("brakes")), mat)
+		cal.position.x = -0.03
+		if i >= 2:
+			cal.rotation.x = PI * 0.6
+		_calipers.append(cal)
+	# Sitze (Stil)
+	var seats_m := variant_mesh(k, "seats_%d" % t.interior_style, "interior", func(gg: CarBodyGen) -> MeshBuilder:
+		return CarPartsGen.seats_builder(gg.kind, t.interior_style))
+	if seats_m:
+		var sm := _vpart(body, seats_m, mat)
+		sm.visibility_range_end = 45.0
+	# Motorhaube
+	if t.hood == 4:
+		(hood_node.get_child(0) as MeshInstance3D).mesh = carbon_hood(k)
+	else:
+		(hood_node.get_child(0) as MeshInstance3D).mesh = _ensure_meshes(k)["hood"]
+		if t.hood > 0:
+			var hv := t.hood
+			var hm := variant_mesh(k, "hood_%d" % hv, "hood", func(gg: CarBodyGen) -> MeshBuilder: return CarPartsGen.hood_variant(gg, hv))
+			if hm:
+				_vpart(hood_node, hm, mat, true)
+	# Frontschürze
+	if t.front > 0:
+		var fv := t.front
+		var fm := variant_mesh(k, "front_%d" % fv, "bumper_f", func(gg: CarBodyGen) -> MeshBuilder: return CarPartsGen.front_variant(gg, fv))
+		if fm:
+			_vpart(bumper_f, fm, mat, true)
+	# Heckschürze + Auspuff
+	var rv := t.rear
+	var rm := variant_mesh(k, "rear_%d" % rv, "bumper_r", func(gg: CarBodyGen) -> MeshBuilder: return CarPartsGen.rear_variant(gg, rv))
+	if rm:
+		_vpart(bumper_r, rm, mat, true)
+	# Spoiler
+	if t.spoiler > 0:
+		var sv := t.spoiler
+		var an := CarPartsGen.spoiler_anchor(g, sv)
+		var on_trunk: bool = an[0] == "trunk"
+		var holder := Node3D.new()
+		holder.name = "Spoiler"
+		(trunk_node if on_trunk else body).add_child(holder)
+		_variant_nodes.append(holder)
+		var spm := variant_mesh(k, "spoiler_%d" % sv, "trunk" if on_trunk else "body",
+				func(gg: CarBodyGen) -> MeshBuilder: return CarPartsGen.spoiler_variant(gg, sv))
+		if spm:
+			_vpart(holder, spm, mat, true)
+		holder.visible = not _lost.has("spoiler")
+	# Seitenschweller
+	if t.skirts > 0:
+		var skv := t.skirts
+		var skm := variant_mesh(k, "skirts_%d" % skv, "body", func(gg: CarBodyGen) -> MeshBuilder: return CarPartsGen.skirts_variant(gg, skv))
+		if skm:
+			_vpart(body, skm, mat, true)
+	# Neon
+	if t.neon >= 0:
+		var nm := variant_mesh(k, "neon", "body", func(gg: CarBodyGen) -> MeshBuilder: return CarPartsGen.neon_builder(gg))
+		if nm:
+			var ni := _vpart(neon_root, nm, mat)
+			ni.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if _neon_light == null:
+			_neon_light = OmniLight3D.new()
+			_neon_light.omni_range = 3.4
+			_neon_light.omni_attenuation = 1.4
+			_neon_light.light_energy = 2.2
+			_neon_light.shadow_enabled = false
+			_neon_light.position = Vector3(0, 0.12, 0)
+			neon_root.add_child(_neon_light)
+		_neon_light.light_color = t.neon_color()
+		_neon_light.visible = true
+	elif _neon_light:
+		_neon_light.visible = false
+	# Kennzeichen-Schrift
+	if t.plate != "":
+		_add_plate_label(bumper_f, g.plate_front, g.frames["bumper_f"])
+		var rp := trunk_node if g.plate_rear_part == "trunk" else bumper_r
+		_add_plate_label(rp, g.plate_rear, g.frames[g.plate_rear_part])
+	ride_drop = float(CarTuning.perf_value("suspension", "drop", t.level("suspension")))
+
+
+func _vpart(parent: Node3D, mesh: Mesh, mat: Material, deformable := false) -> MeshInstance3D:
+	var mi := _part(parent, mesh, mat, deformable)
+	_variant_nodes.append(mi)
+	return mi
+
+
+func _add_plate_label(parent: Node3D, frame: Transform3D, part_frame: Transform3D) -> void:
+	var l := Label3D.new()
+	l.text = tuning.plate
+	l.font = Game.font_black if Game.font_black else null
+	l.font_size = 48
+	l.pixel_size = 0.0019
+	l.modulate = Color(0.08, 0.08, 0.1)
+	l.outline_size = 0
+	l.double_sided = false
+	l.shaded = true
+	l.alpha_cut = Label3D.ALPHA_CUT_OPAQUE_PREPASS
+	var local := part_frame.affine_inverse() * frame
+	l.transform = Transform3D(local.basis, local * Vector3(0.025, 0, 0.022))
+	parent.add_child(l)
+	_plates.append(l)
+
+
+## Neue Optik übernehmen (Werkstatt-Vorschau / Kauf)
+func apply_tuning(t: CarTuning) -> void:
+	tuning = t
+	paint = t.paint
+	_build_variants()
+	_apply_params()
+
+
+func _apply_params() -> void:
+	var t := tuning
+	var fx := 0
+	for i in range(CarTuning.FINISHES.size()):
+		if CarTuning.FINISHES[i][0] == t.finish:
+			fx = i
+	var hl := t.headlight_color()
+	var interior := t.interior_rgb()
+	var inter := Vector4(interior.r, interior.g, interior.b, float(t.interior_mat + 4 * t.interior_style))
+	var rim := t.rim_rgb()
+	var cal := t.caliper_rgb()
+	var tire_kind := 0
+	match t.level("tires"):
+		2:
+			tire_kind = 1
+		3:
+			tire_kind = 3
+	var dmg := Vector4(float(t.damage["front"]), float(t.damage["rear"]), float(t.damage["left"]), float(t.damage["right"]))
+	var dims := Vector2(float(spec["half_w"]), float(spec["half_l"]))
+	var nc := t.neon_color()
+	var m := _mat
+	m.set_shader_parameter("paint", Vector3(t.paint.r, t.paint.g, t.paint.b))
+	m.set_shader_parameter("paint2_fx", Vector4(t.paint2.r, t.paint2.g, t.paint2.b, float(fx)))
+	m.set_shader_parameter("head_color", Vector3(hl.r, hl.g, hl.b))
+	m.set_shader_parameter("interior", inter)
+	m.set_shader_parameter("rim", Vector4(rim.r, rim.g, rim.b, float(t.rim_finish())))
+	m.set_shader_parameter("caliper_neon", Vector4(cal.r, cal.g, cal.b, float(tire_kind)))
+	m.set_shader_parameter("neon_color", Vector3(nc.r, nc.g, nc.b))
+	m.set_shader_parameter("damage", dmg)
+	m.set_shader_parameter("dims", dims)
+	m.set_shader_parameter("lights", _lights)
+	_gmat.set_shader_parameter("tint", t.tint_amount())
+	_gmat.set_shader_parameter("damage", dmg)
+	_gmat.set_shader_parameter("dims", dims)
+	_update_lights_param()
 
 
 func set_detailed(on: bool) -> void:
 	detailed = on
 	dynamic_root.visible = on
 	lod.visible = not on
-	lod.set_instance_shader_parameter("paint", paint)
 
 
-## Lackfarbe nachträglich ändern (z. B. Standardauto).
+## Lackfarbe nachträglich ändern (Kompatibilität)
 func set_paint(c: Color) -> void:
 	paint = c
-	for g in _geoms:
-		g.set_instance_shader_parameter("paint", c)
+	if tuning:
+		tuning.paint = c
+	_mat.set_shader_parameter("paint", Vector3(c.r, c.g, c.b))
 
 
 func set_lights(head: float, brake: float, reverse: float) -> void:
-	for g in _geoms:
-		g.set_instance_shader_parameter("head_light", head)
-		g.set_instance_shader_parameter("brake_light", brake)
-		g.set_instance_shader_parameter("reverse_light", reverse)
+	var neon_on := 1.0 if tuning and tuning.neon >= 0 else 0.0
+	var l := Vector4(head, brake, reverse, neon_on)
+	if l.is_equal_approx(_lights):
+		return
+	_lights = l
+	_mat.set_shader_parameter("lights", l)
+	_update_lights_param()
+
+
+func _update_lights_param() -> void:
+	var head := _lights.x
 	if head > 0.5 and head_lights.is_empty():
 		var lx: float = spec["lights_x"]
 		for sx: float in [-lx, lx]:
 			var l := SpotLight3D.new()
-			l.light_color = Color(1.0, 0.95, 0.82)
 			l.light_energy = 6.0
 			l.spot_range = 32.0
 			l.spot_angle = 28.0
@@ -231,8 +569,13 @@ func set_lights(head: float, brake: float, reverse: float) -> void:
 			l.rotation.x = -0.08
 			body.add_child(l)
 			head_lights.append(l)
-	for l in head_lights:
-		l.visible = head > 0.5
+	var hc := tuning.headlight_color() if tuning else Color(1.0, 0.95, 0.82)
+	for i in range(head_lights.size()):
+		var l := head_lights[i]
+		l.light_color = hc
+		# kaputter Scheinwerfer bei schwerem Frontschaden
+		var broken := tuning != null and float(tuning.damage["front"]) > 0.85 and i == 0
+		l.visible = head > 0.5 and not broken
 
 
 ## Visuelles Nachschwingen der Karosserie (lateral/longitudinal in m/s²).
@@ -246,7 +589,7 @@ func update_sway(lat_accel: float, long_accel: float, steer_in: float, delta: fl
 	body_root.rotation = Vector3(_pitch, 0.0, _roll)
 
 
-func update_parts(delta: float) -> void:
+func update_parts(_delta: float) -> void:
 	if not detailed:
 		return
 	for i in range(4):
@@ -254,9 +597,21 @@ func update_parts(delta: float) -> void:
 		pv.position.y = wheel_heights[i]
 		pv.rotation.y = steer_visual if i < 2 else 0.0
 		wheel_spin_nodes[i].rotation.x = wheel_spin[i]
+	var scissor: bool = CarShapes.PROFILES[kind].get("door_type", "") == "scissor"
 	for i in range(doors.size()):
 		var side := -1.0 if doors[i].position.x < 0.0 else 1.0
-		doors[i].rotation.y = -side * DOOR_OPEN * smoothstep(0.0, 1.0, door_angles[i])
+		var t := smoothstep(0.0, 1.0, door_angles[i])
+		if scissor:
+			doors[i].rotation = Vector3(-1.25 * t, side * 0.18 * t, 0.0)
+		else:
+			doors[i].rotation = Vector3(0.0, side * DOOR_OPEN * t, 0.0)
+	var tt := smoothstep(0.0, 1.0, trunk_open)
+	match String(CarShapes.PROFILES[kind]["trunk"]):
+		"tailgate":
+			trunk_node.rotation.x = PI * 0.5 * tt
+		_:
+			trunk_node.rotation.x = -1.15 * tt
+	hood_node.rotation.x = 1.05 * smoothstep(0.0, 1.0, hood_open)
 	var tilt: float = spec["steer_tilt"]
 	steering.rotation = Vector3(tilt, 0.0, 0.0)
 	steering.rotate_object_local(Vector3.BACK, steer_visual * 7.0)
@@ -272,454 +627,167 @@ func door_handle(door_i := 0) -> Vector3:
 	var d := doors[clampi(door_i, 0, doors.size() - 1)]
 	var length: float = spec["doors"][clampi(door_i, 0, doors.size() - 1)][1]
 	var side := -1.0 if d.position.x < 0.0 else 1.0
-	return d.global_transform * Vector3(side * 0.06, 0.5, length - 0.18)
+	return d.global_transform * Vector3(side * 0.06, 0.5, length - 0.22)
 
 
 # ============================================================================================
-# Meshes (je Typ einmalig)
+# Schaden: Beulen und abfallende Teile
 # ============================================================================================
 
-static func _seg_box(mb: MeshBuilder, a: Vector3, b: Vector3, tx: float, tz: float, col: Color, mat: int) -> void:
-	var y := (b - a)
-	var length := y.length()
-	y /= length
-	var x := Vector3.RIGHT if absf(y.dot(Vector3.RIGHT)) < 0.9 else Vector3.BACK
-	var z := x.cross(y).normalized()
-	x = y.cross(z).normalized()
-	mb.add_box(Transform3D(Basis(x, y, z), (a + b) * 0.5), Vector3(tx, length, tz), col, mat)
+## Verformt alle Blechteile in der Nähe eines Aufprallpunkts.
+## p, dir: Auto-Koordinaten (dir zeigt ins Auto hinein), depth in m, radius in m.
+func deform(p: Vector3, dir: Vector3, depth: float, radius: float) -> void:
+	var inv_root := global_transform.affine_inverse()
+	for mi in _deformable:
+		if not is_instance_valid(mi) or mi.mesh == null:
+			continue
+		var xf := inv_root * mi.global_transform
+		var ixf := xf.affine_inverse()
+		var lp := ixf * p
+		var ld := (ixf.basis * dir).normalized()
+		if not mi.mesh.get_aabb().grow(radius).has_point(lp):
+			continue
+		_deform_mesh(mi, lp, ld, depth, radius)
 
 
-static func _quad(mb: MeshBuilder, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col: Color, mat: int) -> void:
-	mb.add_quad(a, b, c, d, col, mat)
+func _deform_mesh(mi: MeshInstance3D, lp: Vector3, ld: Vector3, depth: float, radius: float) -> void:
+	var m: ArrayMesh
+	if not mi.has_meta("orig_mesh"):
+		mi.set_meta("orig_mesh", mi.mesh)
+		m = ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mi.mesh.surface_get_arrays(0))
+		mi.mesh = m
+	else:
+		m = mi.mesh as ArrayMesh
+	var arrays := m.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var moved := PackedByteArray()
+	moved.resize(verts.size())
+	var r2 := radius * radius
+	var any := false
+	for i in range(verts.size()):
+		var v := verts[i]
+		var d2 := v.distance_squared_to(lp)
+		if d2 >= r2:
+			continue
+		var f := 1.0 - sqrt(d2) / radius
+		f = f * f * (3.0 - 2.0 * f)
+		# leichte, positionsabhängige Unruhe (zerknittertes Blech)
+		var h := sin(v.x * 37.0 + v.y * 23.0) * cos(v.z * 31.0 - v.y * 17.0)
+		verts[i] = v + ld * depth * f * (0.85 + 0.3 * h)
+		moved[i] = 1
+		any = true
+	if not any:
+		return
+	# Normalen der betroffenen Dreiecke neu berechnen
+	var affected := PackedByteArray()
+	affected.resize(verts.size())
+	for t in range(0, idx.size(), 3):
+		var a := idx[t]
+		var b := idx[t + 1]
+		var c := idx[t + 2]
+		if moved[a] or moved[b] or moved[c]:
+			affected[a] = 1
+			affected[b] = 1
+			affected[c] = 1
+	for i in range(verts.size()):
+		if affected[i]:
+			normals[i] = Vector3.ZERO
+	for t in range(0, idx.size(), 3):
+		var a := idx[t]
+		var b := idx[t + 1]
+		var c := idx[t + 2]
+		if affected[a] or affected[b] or affected[c]:
+			var fn := (verts[c] - verts[a]).cross(verts[b] - verts[a])
+			if affected[a]:
+				normals[a] += fn
+			if affected[b]:
+				normals[b] += fn
+			if affected[c]:
+				normals[c] += fn
+	for i in range(verts.size()):
+		if affected[i]:
+			normals[i] = normals[i].normalized() if normals[i].length_squared() > 1e-16 else Vector3.UP
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	m.clear_surfaces()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
 
-## Glasfläche von beiden Seiten sichtbar
-static func _glass2(mb: MeshBuilder, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
-	mb.add_quad(a, b, c, d, Color(1, 1, 1), 0)
-	mb.add_quad(a, d, c, b, Color(1, 1, 1), 0)
+## Teil-Knoten für ein abfallbares Teil (oder null)
+func part_node(part: String) -> Node3D:
+	match part:
+		"bumper_f":
+			return bumper_f
+		"bumper_r":
+			return bumper_r
+		"hood":
+			return hood_node
+		"trunk":
+			return trunk_node
+	var nn: String = DETACH_NODES.get(part, "")
+	if nn == "":
+		return null
+	return body.find_child(nn, true, false) as Node3D
 
 
-static func _rb(mb: MeshBuilder, center: Vector3, size: Vector3, r: float, col: Color, mat: int, rot := Basis()) -> void:
-	mb.add_rounded_box(Transform3D(rot, center), size, r, col, mat)
+func is_part_lost(part: String) -> bool:
+	return _lost.has(part)
 
 
-## Spiegelt einen Builder an der YZ-Ebene (x -> -x) mit korrigierter Wicklung.
-static func _mirror(src: MeshBuilder) -> MeshBuilder:
-	var out := MeshBuilder.new()
-	for i in range(src.verts.size()):
-		var v := src.verts[i]
-		var n := src.normals[i]
-		out.add_vertex(Vector3(-v.x, v.y, v.z), Vector3(-n.x, n.y, n.z), src.colors[i], src.uvs[i], src.uv2s[i])
-	for i in range(0, src.indices.size(), 3):
-		out.indices.append_array([src.indices[i], src.indices[i + 2], src.indices[i + 1]])
+## Teil ausblenden (abgefallen) bzw. wieder zeigen
+func set_part_lost(part: String, lost: bool) -> void:
+	var n := part_node(part)
+	if lost:
+		_lost[part] = true
+	else:
+		_lost.erase(part)
+	if n:
+		n.visible = not lost
+
+
+## Alle Verformungen zurücksetzen und Teile wieder anbringen (Reparatur)
+func restore() -> void:
+	for mi in _deformable:
+		if is_instance_valid(mi) and mi.has_meta("orig_mesh"):
+			mi.mesh = mi.get_meta("orig_mesh")
+			mi.remove_meta("orig_mesh")
+	for part in _lost.keys():
+		set_part_lost(part, false)
+	_lost.clear()
+	if tuning:
+		_apply_params()
+
+
+## Meshes eines Teils (für Trümmer) mit Transform relativ zum Teil-Knoten
+func part_meshes(part: String) -> Array:
+	var n := part_node(part)
+	var out: Array = []
+	if n == null:
+		return out
+	_collect_meshes(n, n.global_transform.affine_inverse(), out)
 	return out
 
 
-static func _wheel_mesh(r: float, w: float, rim_col: Color) -> ArrayMesh:
-	var wh := MeshBuilder.new()
-	var to_x := Basis(Vector3.BACK, PI * 0.5)
-	wh.add_arrays(MeshFactory.cylinder(r, r, w, 22, 0.07).surface_get_arrays(0), Transform3D(to_x, Vector3(w * 0.5, 0, 0)), Color(0.12, 0.12, 0.13), 5)
-	var rim := r * 0.64
-	wh.add_cylinder(Transform3D(to_x, Vector3(w * 0.5 + 0.012, 0, 0)), rim, rim, w + 0.024, 18, rim_col, 2, 0.0, true, true)
-	for k in range(5):
-		var a := TAU * k / 5.0
-		var rb := Basis(Vector3.RIGHT, a)
-		for sx: float in [-1.0, 1.0]:
-			wh.add_box(Transform3D(rb, Vector3(sx * (w * 0.5 + 0.02), 0, 0) + rb * Vector3(0, rim * 0.52, 0)), Vector3(0.03, rim * 0.74, 0.05), rim_col.darkened(0.35), 2)
-	wh.add_cylinder(Transform3D(to_x, Vector3(w * 0.5 + 0.04, 0, 0)), 0.06, 0.05, w + 0.08, 10, Color(0.85, 0.2, 0.2), 0)
-	return wh.commit()
+func _collect_meshes(n: Node, inv: Transform3D, out: Array) -> void:
+	if n is MeshInstance3D and (n as MeshInstance3D).visible:
+		var mi := n as MeshInstance3D
+		out.append([mi.mesh, inv * mi.global_transform, mi.material_override])
+	for c in n.get_children():
+		if c is Node3D and (c as Node3D).visible:
+			_collect_meshes(c, inv, out)
 
 
-static func _steering_mesh() -> ArrayMesh:
-	var dark := Color(0.13, 0.14, 0.16)
-	var sw := MeshBuilder.new()
-	sw.add_arrays(MeshFactory.torus_arc(0.18, 0.025, TAU, 20, 6).surface_get_arrays(0), Transform3D(), dark, 8)
-	sw.add_box(Transform3D(Basis(), Vector3(0, 0, 0)), Vector3(0.34, 0.035, 0.03), dark, 8)
-	sw.add_box(Transform3D(Basis(), Vector3(0, -0.08, 0)), Vector3(0.035, 0.16, 0.03), dark, 8)
-	sw.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0, 0.0)), 0.06, 0.06, 0.05, 10, Color(0.95, 0.8, 0.3), 2)
-	sw.add_cylinder(Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3(0, 0, 0.0)), 0.03, 0.03, 0.25, 6, dark, 8)
-	return sw.commit()
+func geometry_instances() -> Array[GeometryInstance3D]:
+	return _geoms
 
 
-## Tür (linke Seite): Ursprung = Scharnier unten vorne, Tür reicht entlang +Z.
-## y_belt/y_top relativ zum Scharnier, front_lean = Versatz der Fensteroberkante nach hinten (A-Säule).
-static func _door(length: float, y_belt: float, y_top: float, front_lean: float, rear_lean: float) -> Array:
-	var paint_c := Color(1, 1, 1)
-	var trim := Color(0.2, 0.21, 0.24)
-	var inner := Color(0.26, 0.24, 0.25)
-	var dr := MeshBuilder.new()
-	dr.add_rounded_box(Transform3D(Basis(), Vector3(0.0, y_belt * 0.5, length * 0.5)), Vector3(0.09, y_belt, length), 0.04, paint_c, 1)
-	dr.add_box(Transform3D(Basis(), Vector3(0.0, y_belt + 0.01, length * 0.5)), Vector3(0.12, 0.04, length), trim, 8)
-	var f0 := Vector3(0.0, y_belt, 0.02)
-	var f1 := Vector3(0.05, y_top, 0.02 + front_lean)
-	var r1 := Vector3(0.05, y_top, length - 0.03 - rear_lean)
-	var r0 := Vector3(0.0, y_belt, length - 0.03)
-	_seg_box(dr, f0, f1, 0.06, 0.07, paint_c, 1)
-	_seg_box(dr, f1, r1, 0.06, 0.07, paint_c, 1)
-	_seg_box(dr, r0, r1, 0.06, 0.07, paint_c, 1)
-	dr.add_box(Transform3D(Basis(), Vector3(-0.055, y_belt * 0.78, length - 0.2)), Vector3(0.03, 0.035, 0.16), Color(0.8, 0.8, 0.8), 2)
-	dr.add_box(Transform3D(Basis(), Vector3(0.05, y_belt * 0.62, length * 0.5)), Vector3(0.02, y_belt * 0.5, length - 0.2), inner, 6)
-	var dg := MeshBuilder.new()
-	_glass2(dg, Vector3(0.02, y_belt + 0.01, 0.05), Vector3(0.05, y_top - 0.02, 0.05 + front_lean), Vector3(0.05, y_top - 0.02, length - 0.06 - rear_lean), Vector3(0.02, y_belt + 0.01, length - 0.06))
-	return [dr, dg]
+## Material des Autos auf ein fremdes Mesh übertragen (z. B. Trümmer)
+func copy_params_to(gi: GeometryInstance3D) -> void:
+	gi.material_override = _mat
 
 
-## Sitz (Schale) für Fahrer/Beifahrer
-static func _bucket(mb: MeshBuilder, hip: Vector3, col: Color, recline := 0.2) -> void:
-	mb.add_rounded_box(Transform3D(Basis(), hip + Vector3(0, -0.14, -0.02)), Vector3(0.5, 0.14, 0.52), 0.05, col, 6)
-	mb.add_rounded_box(Transform3D(Basis(Vector3.RIGHT, recline), hip + Vector3(0, 0.2, 0.26)), Vector3(0.5, 0.62, 0.13), 0.05, col, 6)
-	mb.add_rounded_box(Transform3D(Basis(Vector3.RIGHT, recline), hip + Vector3(0, 0.59, 0.34)), Vector3(0.28, 0.17, 0.1), 0.04, col, 6)
-
-
-static func _ensure_meshes(k: String) -> Dictionary:
-	if _meshes.has(k):
-		return _meshes[k]
-	var parts: Dictionary
-	match k:
-		"sports":
-			parts = _build_sports()
-		"pickup":
-			parts = _build_pickup()
-		"family":
-			parts = _build_family()
-		_:
-			parts = _build_compact()
-	var out := {}
-	for key in parts:
-		var v: Variant = parts[key]
-		out[key] = (v as MeshBuilder).commit() if v is MeshBuilder else v
-	_meshes[k] = out
-	return out
-
-
-## Fügt die Türen (links + gespiegelt rechts) als Builder in parts ein.
-static func _add_doors(parts: Dictionary, specs: Array, door_shapes: Array) -> void:
-	for i in range(specs.size()):
-		var hinge: Vector3 = specs[i][0]
-		var shape: Array = door_shapes[i]
-		var side := "r" if hinge.x > 0.0 else "l"
-		if side == "l":
-			parts["door_%d_l" % i] = shape[0]
-			parts["door_glass_%d_l" % i] = shape[1]
-		else:
-			parts["door_%d_r" % i] = _mirror(shape[0])
-			parts["door_glass_%d_r" % i] = _mirror(shape[1])
-
-
-# --------------------------------------------------------------------------------------------
-# Kleinwagen (wie bisher, jetzt mit Beifahrertür)
-# --------------------------------------------------------------------------------------------
-
-static func _build_compact() -> Dictionary:
-	var white := Color(1, 1, 1)
-	var paint_c := Color(1, 1, 1)
-	var dark := Color(0.13, 0.14, 0.16)
-	var trim := Color(0.2, 0.21, 0.24)
-	var inner := Color(0.26, 0.24, 0.25)
-	var seat_col := Color(0.42, 0.33, 0.3)
-	var body := MeshBuilder.new()
-	var B := func(center: Vector3, size: Vector3, r: float, col: Color, mat: int) -> void:
-		body.add_rounded_box(Transform3D(Basis(), center), size, r, col, mat)
-	B.call(Vector3(0, 0.61, -1.29), Vector3(1.74, 0.62, 1.32), 0.2, paint_c, 1)
-	B.call(Vector3(0, 0.62, 1.52), Vector3(1.74, 0.64, 0.86), 0.2, paint_c, 1)
-	body.add_box(Transform3D(Basis(), Vector3(0, 0.26, 0.23)), Vector3(1.62, 0.08, 1.76), inner, 6)
-	for sx: float in [-1.0, 1.0]:
-		body.add_box(Transform3D(Basis(), Vector3(sx * 0.82, 0.61, 0.82)), Vector3(0.1, 0.62, 0.6), paint_c, 1)
-		body.add_box(Transform3D(Basis(), Vector3(sx * 0.82, 0.27, -0.07)), Vector3(0.12, 0.08, 1.2), trim, 8)
-	for z: float in [-1.22, 1.23]:
-		B.call(Vector3(0, 0.75, z), Vector3(1.84, 0.33, 1.0), 0.07, paint_c, 1)
-	B.call(Vector3(0, 0.4, -1.93), Vector3(1.8, 0.22, 0.26), 0.09, trim, 8)
-	B.call(Vector3(0, 0.4, 1.93), Vector3(1.8, 0.22, 0.26), 0.09, trim, 8)
-	body.add_box(Transform3D(Basis(), Vector3(0, 0.66, -1.955)), Vector3(0.82, 0.2, 0.04), dark, 8)
-	for sx: float in [-0.56, 0.56]:
-		B.call(Vector3(sx, 0.72, -1.93), Vector3(0.36, 0.2, 0.1), 0.06, white, 3)
-		B.call(Vector3(sx * 1.05, 0.78, 1.945), Vector3(0.3, 0.17, 0.08), 0.05, white, 4)
-	body.add_box(Transform3D(Basis(), Vector3(-0.3, 0.6, 1.985)), Vector3(0.18, 0.08, 0.02), white, 9)
-	body.add_box(Transform3D(Basis(), Vector3(0, 0.44, -2.07)), Vector3(0.5, 0.12, 0.02), Color(0.95, 0.95, 0.93), 0)
-	body.add_box(Transform3D(Basis(), Vector3(0, 0.5, 2.07)), Vector3(0.5, 0.12, 0.02), Color(0.95, 0.95, 0.93), 0)
-	body.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0.5, 0.33, 1.9)), 0.045, 0.045, 0.18, 8, Color(0.8, 0.8, 0.8), 2)
-	B.call(Vector3(0, 1.62, 0.3), Vector3(1.5, 0.1, 1.42), 0.05, paint_c, 1)
-	for sx: float in [-1.0, 1.0]:
-		_seg_box(body, Vector3(sx * 0.74, 0.92, -0.66), Vector3(sx * 0.7, 1.6, -0.36), 0.08, 0.1, paint_c, 1)
-		_seg_box(body, Vector3(sx * 0.77, 0.92, 0.55), Vector3(sx * 0.72, 1.6, 0.55), 0.08, 0.12, paint_c, 1)
-		_seg_box(body, Vector3(sx * 0.76, 0.94, 1.12), Vector3(sx * 0.71, 1.6, 0.98), 0.08, 0.14, paint_c, 1)
-		B.call(Vector3(sx * 0.98, 1.0, -0.58), Vector3(0.1, 0.13, 0.2), 0.04, paint_c, 1)
-	var parts := {"body": body}
-	var inr := MeshBuilder.new()
-	inr.add_rounded_box(Transform3D(Basis(), Vector3(0, 0.84, -0.52)), Vector3(1.52, 0.24, 0.34), 0.06, dark, 8)
-	inr.add_box(Transform3D(Basis(), Vector3(0.0, 0.72, -0.4)), Vector3(0.24, 0.3, 0.3), trim, 8)
-	for sx: float in [-0.38, 0.38]:
-		_bucket(inr, Vector3(sx, 0.66, 0.24), seat_col)
-	inr.add_rounded_box(Transform3D(Basis(), Vector3(0, 0.55, 0.95)), Vector3(1.4, 0.14, 0.42), 0.05, seat_col, 6)
-	inr.add_rounded_box(Transform3D(Basis(Vector3.RIGHT, 0.15), Vector3(0, 0.88, 1.13)), Vector3(1.4, 0.6, 0.12), 0.05, seat_col, 6)
-	parts["interior"] = inr
-	var gl := MeshBuilder.new()
-	_quad(gl, Vector3(-0.72, 0.93, -0.66), Vector3(-0.68, 1.58, -0.37), Vector3(0.68, 1.58, -0.37), Vector3(0.72, 0.93, -0.66), white, 0)
-	_quad(gl, Vector3(0.72, 0.95, 1.11), Vector3(0.69, 1.58, 0.98), Vector3(-0.69, 1.58, 0.98), Vector3(-0.72, 0.95, 1.11), white, 0)
-	_quad(gl, Vector3(0.81, 0.93, 0.6), Vector3(0.81, 0.95, 1.08), Vector3(0.77, 1.57, 0.96), Vector3(0.77, 1.57, 0.6), white, 0)
-	_quad(gl, Vector3(-0.81, 0.93, 0.6), Vector3(-0.81, 0.95, 1.08), Vector3(-0.77, 1.57, 0.96), Vector3(-0.77, 1.57, 0.6), white, 0)
-	parts["glass"] = gl
-	var d := _door(1.16, 0.62, 1.28 - 0.3 + 0.3 - 0.0, 0.28, 0.0)
-	_add_doors(parts, SPECS["compact"]["doors"], [d, d])
-	parts["steering"] = _steering_mesh()
-	parts["wheel"] = _wheel_mesh(0.36, 0.25, Color(0.92, 0.92, 0.94))
-	var lod := MeshBuilder.new()
-	var P := 1
-	lod.add_box(Transform3D(Basis(), Vector3(0, 0.61, -1.29)), Vector3(1.74, 0.62, 1.32), paint_c, P)
-	lod.add_box(Transform3D(Basis(), Vector3(0, 0.62, 1.52)), Vector3(1.74, 0.64, 0.86), paint_c, P)
-	lod.add_box(Transform3D(Basis(), Vector3(0, 0.61, 0.23)), Vector3(1.74, 0.62, 1.78), paint_c, P)
-	for z: float in [-1.22, 1.23]:
-		lod.add_box(Transform3D(Basis(), Vector3(0, 0.75, z)), Vector3(1.84, 0.33, 1.0), paint_c, P)
-	lod.add_box(Transform3D(Basis(), Vector3(0, 1.62, 0.3)), Vector3(1.5, 0.1, 1.42), paint_c, P)
-	lod.add_box(Transform3D(Basis(), Vector3(0, 1.25, 0.25)), Vector3(1.5, 0.66, 1.62), white, 7)
-	for sx: float in [-0.74, 0.74]:
-		lod.add_box(Transform3D(Basis(), Vector3(sx, 1.25, 0.55)), Vector3(0.06, 0.66, 0.12), paint_c, P)
-	lod.add_box(Transform3D(Basis(), Vector3(0, 0.4, -1.93)), Vector3(1.8, 0.22, 0.26), trim, 8)
-	lod.add_box(Transform3D(Basis(), Vector3(0, 0.4, 1.93)), Vector3(1.8, 0.22, 0.26), trim, 8)
-	for sx: float in [-0.56, 0.56]:
-		lod.add_box(Transform3D(Basis(), Vector3(sx, 0.72, -1.94)), Vector3(0.34, 0.18, 0.06), white, 3)
-		lod.add_box(Transform3D(Basis(), Vector3(sx * 1.05, 0.78, 1.95)), Vector3(0.3, 0.16, 0.06), white, 4)
-	_lod_wheels(lod, SPECS["compact"])
-	parts["lod"] = lod
-	return parts
-
-
-static func _lod_wheels(lod: MeshBuilder, sp: Dictionary) -> void:
-	var to_x := Basis(Vector3.BACK, PI * 0.5)
-	var r: float = sp["wheel_r"]
-	var w: float = sp["wheel_w"]
-	for wp: Vector3 in sp["wheels"]:
-		var p := wp + Vector3(0, r, 0)
-		lod.add_cylinder(Transform3D(to_x, p + Vector3(w * 0.5, 0, 0)), r, r, w, 10, Color(0.12, 0.12, 0.13), 5, 0.0, true, true)
-
-
-# --------------------------------------------------------------------------------------------
-# Sportwagen: flach, breit, lange Haube, Fließheck, Heckflügel
-# --------------------------------------------------------------------------------------------
-
-static func _build_sports() -> Dictionary:
-	var white := Color(1, 1, 1)
-	var paint_c := Color(1, 1, 1)
-	var dark := Color(0.1, 0.1, 0.12)
-	var trim := Color(0.16, 0.17, 0.2)
-	var inner := Color(0.2, 0.18, 0.2)
-	var seat_col := Color(0.15, 0.15, 0.17)
-	var body := MeshBuilder.new()
-	# Bug und Heck (flach), Haube leicht abfallend
-	_rb(body, Vector3(0, 0.48, -1.62), Vector3(1.92, 0.4, 1.3), 0.17, paint_c, 1)
-	_rb(body, Vector3(0, 0.69, -1.36), Vector3(1.84, 0.16, 1.66), 0.07, paint_c, 1, Basis(Vector3.RIGHT, -0.12))
-	_rb(body, Vector3(0, 0.55, 1.6), Vector3(1.94, 0.52, 1.3), 0.19, paint_c, 1)
-	# Kotflügel-Backen
-	_rb(body, Vector3(0, 0.6, -1.38), Vector3(2.0, 0.32, 0.98), 0.12, paint_c, 1)
-	_rb(body, Vector3(0, 0.64, 1.34), Vector3(2.04, 0.36, 1.05), 0.13, paint_c, 1)
-	# Boden, Schweller, Lufteinlass hinter der Tür
-	body.add_box(Transform3D(Basis(), Vector3(0, 0.26, 0.05)), Vector3(1.8, 0.08, 1.4), inner, 6)
-	for sx: float in [-1.0, 1.0]:
-		body.add_box(Transform3D(Basis(), Vector3(sx * 0.93, 0.27, 0.02)), Vector3(0.14, 0.1, 1.3), trim, 8)
-		body.add_box(Transform3D(Basis(), Vector3(sx * 0.95, 0.58, 0.85)), Vector3(0.12, 0.52, 0.42), paint_c, 1)
-		body.add_box(Transform3D(Basis(), Vector3(sx * 1.0, 0.6, 0.85)), Vector3(0.04, 0.22, 0.3), dark, 8)
-	# Frontschürze mit Grill, schmale Scheinwerfer, Rückleuchten-Band, Diffusor, Auspuff
-	body.add_box(Transform3D(Basis(), Vector3(0, 0.36, -2.24)), Vector3(1.3, 0.14, 0.05), dark, 8)
-	for sx: float in [-0.62, 0.62]:
-		_rb(body, Vector3(sx, 0.62, -2.18), Vector3(0.42, 0.09, 0.12), 0.04, white, 3)
-	_rb(body, Vector3(0, 0.74, 2.25), Vector3(1.6, 0.08, 0.06), 0.03, white, 4)
-	body.add_box(Transform3D(Basis(), Vector3(-0.35, 0.62, 2.255)), Vector3(0.16, 0.06, 0.02), white, 9)
-	body.add_box(Transform3D(Basis(), Vector3(0, 0.36, 2.22)), Vector3(1.5, 0.14, 0.08), dark, 8)
-	for sx: float in [-0.32, 0.32]:
-		body.add_cylinder(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(sx, 0.36, 2.2)), 0.06, 0.06, 0.12, 10, Color(0.8, 0.8, 0.82), 2)
-	body.add_box(Transform3D(Basis(), Vector3(0, 0.44, -2.27)), Vector3(0.46, 0.11, 0.02), Color(0.95, 0.95, 0.93), 0)
-	# Kabine: Säulen + Dach + Fließheck
-	_rb(body, Vector3(0, 1.21, 0.42), Vector3(1.3, 0.07, 0.7), 0.03, paint_c, 1)
-	for sx: float in [-1.0, 1.0]:
-		_seg_box(body, Vector3(sx * 0.8, 0.82, -0.6), Vector3(sx * 0.65, 1.2, 0.08), 0.07, 0.08, paint_c, 1)
-		_seg_box(body, Vector3(sx * 0.66, 1.2, 0.78), Vector3(sx * 0.86, 0.84, 1.42), 0.08, 0.2, paint_c, 1)
-		_rb(body, Vector3(sx * 1.02, 0.9, -0.5), Vector3(0.1, 0.1, 0.18), 0.04, paint_c, 1)
-	# Heckflügel
-	body.add_box(Transform3D(Basis(), Vector3(0, 1.02, 2.0)), Vector3(1.76, 0.05, 0.34), paint_c, 1)
-	for sx: float in [-0.6, 0.6]:
-		body.add_box(Transform3D(Basis(), Vector3(sx, 0.9, 2.0)), Vector3(0.05, 0.22, 0.12), dark, 8)
-	var parts := {"body": body}
-	var inr := MeshBuilder.new()
-	inr.add_rounded_box(Transform3D(Basis(), Vector3(0, 0.7, -0.5)), Vector3(1.6, 0.2, 0.34), 0.06, dark, 8)
-	inr.add_box(Transform3D(Basis(), Vector3(0.0, 0.48, 0.0)), Vector3(0.26, 0.36, 1.0), trim, 8)
-	for sx: float in [-0.4, 0.4]:
-		_bucket(inr, Vector3(sx, 0.47, 0.34), seat_col, 0.32)
-	parts["interior"] = inr
-	var gl := MeshBuilder.new()
-	_glass2(gl, Vector3(-0.78, 0.83, -0.58), Vector3(-0.64, 1.19, 0.08), Vector3(0.64, 1.19, 0.08), Vector3(0.78, 0.83, -0.58))
-	_glass2(gl, Vector3(0.64, 1.19, 0.78), Vector3(0.82, 0.85, 1.4), Vector3(-0.82, 0.85, 1.4), Vector3(-0.64, 1.19, 0.78))
-	parts["glass"] = gl
-	var d := _door(1.28, 0.55, 0.9, 0.56, 0.5)
-	_add_doors(parts, SPECS["sports"]["doors"], [d, d])
-	parts["steering"] = _steering_mesh()
-	parts["wheel"] = _wheel_mesh(0.37, 0.31, Color(0.2, 0.2, 0.22))
-	var lod := MeshBuilder.new()
-	lod.add_box(Transform3D(Basis(), Vector3(0, 0.5, -1.4)), Vector3(1.92, 0.44, 1.7), paint_c, 1)
-	lod.add_box(Transform3D(Basis(), Vector3(0, 0.55, 1.4)), Vector3(1.94, 0.54, 1.7), paint_c, 1)
-	lod.add_box(Transform3D(Basis(), Vector3(0, 0.55, 0.0)), Vector3(1.9, 0.52, 1.2), paint_c, 1)
-	lod.add_box(Transform3D(Basis(), Vector3(0, 0.98, 0.42)), Vector3(1.4, 0.44, 1.5), white, 7)
-	lod.add_box(Transform3D(Basis(), Vector3(0, 1.02, 2.0)), Vector3(1.76, 0.05, 0.34), paint_c, 1)
-	for sx: float in [-0.62, 0.62]:
-		lod.add_box(Transform3D(Basis(), Vector3(sx, 0.62, -2.18)), Vector3(0.42, 0.09, 0.12), white, 3)
-	lod.add_box(Transform3D(Basis(), Vector3(0, 0.74, 2.25)), Vector3(1.6, 0.08, 0.06), white, 4)
-	_lod_wheels(lod, SPECS["sports"])
-	parts["lod"] = lod
-	return parts
-
-
-# --------------------------------------------------------------------------------------------
-# Pickup-Truck: hoch, große Räder, Doppelkabine, Ladefläche, Chrom-Grill
-# --------------------------------------------------------------------------------------------
-
-static func _build_pickup() -> Dictionary:
-	var white := Color(1, 1, 1)
-	var paint_c := Color(1, 1, 1)
-	var dark := Color(0.12, 0.12, 0.14)
-	var trim := Color(0.18, 0.19, 0.22)
-	var inner := Color(0.25, 0.24, 0.24)
-	var seat_col := Color(0.35, 0.3, 0.26)
-	var chrome := Color(0.88, 0.88, 0.9)
-	var body := MeshBuilder.new()
-	# Motorhaube/Vorderwagen (flach, kantig)
-	_rb(body, Vector3(0, 1.0, -2.0), Vector3(2.0, 0.9, 1.66), 0.12, paint_c, 1)
-	# Kabine unten (Türen decken die Seiten ab), Säule zwischen den Türen
-	body.add_box(Transform3D(Basis(), Vector3(0, 0.62, -0.12)), Vector3(1.9, 0.1, 2.1), inner, 6)
-	for sx: float in [-1.0, 1.0]:
-		body.add_box(Transform3D(Basis(), Vector3(sx * 0.98, 1.02, -0.1)), Vector3(0.06, 0.82, 0.1), paint_c, 1)
-		body.add_box(Transform3D(Basis(), Vector3(sx * 0.98, 0.6, -0.1)), Vector3(0.14, 0.12, 2.1), trim, 8)
-	body.add_box(Transform3D(Basis(), Vector3(0, 1.05, 0.96)), Vector3(1.96, 0.9, 0.1), paint_c, 1)
-	# Kotflügel / Radläufe (breiter, schwarz abgesetzt)
-	for z: float in [-1.7, 1.72]:
-		_rb(body, Vector3(0, 1.08, z), Vector3(2.08, 0.36, 1.2), 0.1, paint_c, 1)
-		body.add_box(Transform3D(Basis(), Vector3(0, 0.92, z)), Vector3(2.12, 0.08, 1.26), dark, 8)
-	# Ladefläche
-	body.add_box(Transform3D(Basis(), Vector3(0, 0.92, 1.88)), Vector3(1.96, 0.1, 1.8), inner, 6)
-	for sx: float in [-1.0, 1.0]:
-		_rb(body, Vector3(sx * 0.95, 1.18, 1.88), Vector3(0.1, 0.56, 1.8), 0.03, paint_c, 1)
-		body.add_box(Transform3D(Basis(), Vector3(sx * 0.95, 1.47, 1.88)), Vector3(0.14, 0.04, 1.8), trim, 8)
-	_rb(body, Vector3(0, 1.18, 2.78), Vector3(1.96, 0.56, 0.1), 0.03, paint_c, 1)
-	# Kühlergrill mit Chrom, Scheinwerfer, Stoßstangen, Rückleuchten, Trittbretter
-	body.add_box(Transform3D(Basis(), Vector3(0, 1.08, -2.84)), Vector3(1.4, 0.5, 0.06), chrome, 2)
-	for k in range(4):
-		body.add_box(Transform3D(Basis(), Vector3(0, 0.9 + k * 0.12, -2.875)), Vector3(1.3, 0.04, 0.02), dark, 8)
-	for sx: float in [-0.7, 0.7]:
-		_rb(body, Vector3(sx * 1.0, 1.22, -2.83), Vector3(0.34, 0.2, 0.08), 0.05, white, 3)
-		_rb(body, Vector3(sx * 1.35, 1.2, 2.83), Vector3(0.12, 0.42, 0.06), 0.03, white, 4)
-	body.add_box(Transform3D(Basis(), Vector3(0.68, 1.0, 2.84)), Vector3(0.1, 0.1, 0.02), white, 9)
-	_rb(body, Vector3(0, 0.66, -2.9), Vector3(2.04, 0.24, 0.24), 0.08, chrome, 2)
-	_rb(body, Vector3(0, 0.7, 2.88), Vector3(2.0, 0.2, 0.2), 0.06, chrome, 2)
-	for sx: float in [-1.0, 1.0]:
-		body.add_box(Transform3D(Basis(), Vector3(sx * 1.08, 0.5, -0.1)), Vector3(0.18, 0.05, 2.0), trim, 8)
-		_rb(body, Vector3(sx * 1.08, 1.62, -1.0), Vector3(0.1, 0.16, 0.22), 0.04, chrome, 2)
-	body.add_box(Transform3D(Basis(), Vector3(0, 0.86, -2.93)), Vector3(0.52, 0.13, 0.02), Color(0.95, 0.95, 0.93), 0)
-	# Dach + Säulen
-	_rb(body, Vector3(0, 1.98, -0.08), Vector3(1.86, 0.1, 1.86), 0.05, paint_c, 1)
-	for sx: float in [-1.0, 1.0]:
-		_seg_box(body, Vector3(sx * 0.95, 1.46, -1.14), Vector3(sx * 0.9, 1.96, -0.95), 0.08, 0.1, paint_c, 1)
-		_seg_box(body, Vector3(sx * 0.95, 1.46, 0.95), Vector3(sx * 0.9, 1.96, 0.85), 0.08, 0.14, paint_c, 1)
-		_seg_box(body, Vector3(sx * 0.95, 1.46, -0.1), Vector3(sx * 0.9, 1.96, -0.1), 0.07, 0.1, paint_c, 1)
-	var parts := {"body": body}
-	var inr := MeshBuilder.new()
-	inr.add_rounded_box(Transform3D(Basis(), Vector3(0, 1.32, -1.0)), Vector3(1.8, 0.28, 0.3), 0.06, dark, 8)
-	for sx: float in [-0.45, 0.45]:
-		_bucket(inr, Vector3(sx, 1.14, -0.42), seat_col)
-	inr.add_rounded_box(Transform3D(Basis(), Vector3(0, 1.02, 0.5)), Vector3(1.75, 0.14, 0.5), 0.05, seat_col, 6)
-	inr.add_rounded_box(Transform3D(Basis(Vector3.RIGHT, 0.12), Vector3(0, 1.38, 0.8)), Vector3(1.75, 0.6, 0.12), 0.05, seat_col, 6)
-	parts["interior"] = inr
-	var gl := MeshBuilder.new()
-	_glass2(gl, Vector3(-0.9, 1.47, -1.13), Vector3(-0.86, 1.94, -0.94), Vector3(0.86, 1.94, -0.94), Vector3(0.9, 1.47, -1.13))
-	_glass2(gl, Vector3(0.86, 1.5, 0.9), Vector3(0.86, 1.92, 0.88), Vector3(-0.86, 1.92, 0.88), Vector3(-0.86, 1.5, 0.9))
-	parts["glass"] = gl
-	var df := _door(1.04, 0.84, 1.33, 0.12, 0.0)
-	var dbk := _door(0.98, 0.84, 1.33, 0.0, 0.0)
-	_add_doors(parts, SPECS["pickup"]["doors"], [df, df, dbk, dbk])
-	parts["steering"] = _steering_mesh()
-	parts["wheel"] = _wheel_mesh(0.47, 0.33, Color(0.75, 0.76, 0.78))
-	var lod := MeshBuilder.new()
-	lod.add_box(Transform3D(Basis(), Vector3(0, 1.0, -2.0)), Vector3(2.0, 0.9, 1.66), paint_c, 1)
-	lod.add_box(Transform3D(Basis(), Vector3(0, 1.0, -0.1)), Vector3(1.96, 0.9, 2.1), paint_c, 1)
-	lod.add_box(Transform3D(Basis(), Vector3(0, 1.72, -0.1)), Vector3(1.82, 0.52, 1.95), white, 7)
-	lod.add_box(Transform3D(Basis(), Vector3(0, 1.98, -0.08)), Vector3(1.86, 0.1, 1.86), paint_c, 1)
-	lod.add_box(Transform3D(Basis(), Vector3(0, 1.1, 1.88)), Vector3(1.96, 0.7, 1.8), paint_c, 1)
-	lod.add_box(Transform3D(Basis(), Vector3(0, 1.08, -2.84)), Vector3(1.4, 0.5, 0.06), chrome, 2)
-	for sx: float in [-0.7, 0.7]:
-		lod.add_box(Transform3D(Basis(), Vector3(sx, 1.22, -2.86)), Vector3(0.34, 0.2, 0.06), white, 3)
-	_lod_wheels(lod, SPECS["pickup"])
-	parts["lod"] = lod
-	return parts
-
-
-# --------------------------------------------------------------------------------------------
-# Familienvan: hoch, lange Fensterfläche, vier Türen, Dachreling
-# --------------------------------------------------------------------------------------------
-
-static func _build_family() -> Dictionary:
-	var white := Color(1, 1, 1)
-	var paint_c := Color(1, 1, 1)
-	var dark := Color(0.13, 0.14, 0.16)
-	var trim := Color(0.2, 0.21, 0.24)
-	var inner := Color(0.26, 0.24, 0.25)
-	var seat_col := Color(0.45, 0.4, 0.36)
-	var body := MeshBuilder.new()
-	# Bug (rundlich, Haube steigt zur Scheibe)
-	_rb(body, Vector3(0, 0.72, -1.92), Vector3(1.88, 0.62, 1.06), 0.22, paint_c, 1)
-	_rb(body, Vector3(0, 0.98, -1.6), Vector3(1.82, 0.2, 0.62), 0.08, paint_c, 1, Basis(Vector3.RIGHT, -0.2))
-	# Heck (hoch, mit Heckklappe)
-	_rb(body, Vector3(0, 0.95, 2.05), Vector3(1.9, 1.08, 0.82), 0.18, paint_c, 1)
-	# Boden, Säule zwischen den Türen, Schweller
-	body.add_box(Transform3D(Basis(), Vector3(0, 0.46, 0.1)), Vector3(1.78, 0.08, 3.0), inner, 6)
-	for sx: float in [-1.0, 1.0]:
-		body.add_box(Transform3D(Basis(), Vector3(sx * 0.93, 0.8, -0.27)), Vector3(0.06, 0.78, 0.1), paint_c, 1)
-		body.add_box(Transform3D(Basis(), Vector3(sx * 0.94, 0.8, 1.32)), Vector3(0.1, 0.78, 0.6), paint_c, 1)
-		body.add_box(Transform3D(Basis(), Vector3(sx * 0.95, 0.44, 0.1)), Vector3(0.12, 0.1, 2.9), trim, 8)
-	for z: float in [-1.48, 1.5]:
-		_rb(body, Vector3(0, 0.82, z), Vector3(1.98, 0.32, 1.02), 0.09, paint_c, 1)
-	_rb(body, Vector3(0, 0.5, -2.4), Vector3(1.9, 0.26, 0.24), 0.09, trim, 8)
-	_rb(body, Vector3(0, 0.52, 2.44), Vector3(1.9, 0.26, 0.22), 0.09, trim, 8)
-	body.add_box(Transform3D(Basis(), Vector3(0, 0.74, -2.46)), Vector3(0.9, 0.18, 0.04), dark, 8)
-	for sx: float in [-0.62, 0.62]:
-		_rb(body, Vector3(sx, 0.86, -2.42), Vector3(0.4, 0.2, 0.1), 0.06, white, 3)
-		_rb(body, Vector3(sx * 1.36, 1.12, 2.45), Vector3(0.16, 0.42, 0.06), 0.04, white, 4)
-	body.add_box(Transform3D(Basis(), Vector3(-0.3, 0.7, 2.465)), Vector3(0.16, 0.07, 0.02), white, 9)
-	body.add_box(Transform3D(Basis(), Vector3(0, 0.54, -2.53)), Vector3(0.5, 0.12, 0.02), Color(0.95, 0.95, 0.93), 0)
-	body.add_box(Transform3D(Basis(), Vector3(0, 0.82, 2.47)), Vector3(0.5, 0.12, 0.02), Color(0.95, 0.95, 0.93), 0)
-	# Dach, Säulen, Dachreling
-	_rb(body, Vector3(0, 1.86, 0.42), Vector3(1.76, 0.1, 3.5), 0.05, paint_c, 1)
-	for sx: float in [-1.0, 1.0]:
-		_seg_box(body, Vector3(sx * 0.9, 1.16, -1.36), Vector3(sx * 0.86, 1.84, -0.72), 0.08, 0.1, paint_c, 1)
-		_seg_box(body, Vector3(sx * 0.92, 1.18, -0.27), Vector3(sx * 0.88, 1.84, -0.27), 0.07, 0.1, paint_c, 1)
-		_seg_box(body, Vector3(sx * 0.93, 1.18, 0.92), Vector3(sx * 0.88, 1.84, 0.92), 0.07, 0.12, paint_c, 1)
-		_seg_box(body, Vector3(sx * 0.92, 1.5, 2.38), Vector3(sx * 0.87, 1.84, 2.2), 0.08, 0.14, paint_c, 1)
-		body.add_box(Transform3D(Basis(), Vector3(sx * 0.7, 1.96, 0.42)), Vector3(0.06, 0.06, 2.9), Color(0.25, 0.26, 0.3), 8)
-		for z: float in [-0.9, 1.7]:
-			body.add_box(Transform3D(Basis(), Vector3(sx * 0.7, 1.92, z)), Vector3(0.06, 0.08, 0.08), Color(0.25, 0.26, 0.3), 8)
-		_rb(body, Vector3(sx * 1.02, 1.2, -1.28), Vector3(0.1, 0.14, 0.2), 0.04, paint_c, 1)
-	var parts := {"body": body}
-	var inr := MeshBuilder.new()
-	inr.add_rounded_box(Transform3D(Basis(), Vector3(0, 1.08, -1.2)), Vector3(1.7, 0.28, 0.42), 0.06, dark, 8)
-	for sx: float in [-0.43, 0.43]:
-		_bucket(inr, Vector3(sx, 0.84, -0.52), seat_col)
-	inr.add_rounded_box(Transform3D(Basis(), Vector3(0, 0.72, 0.62)), Vector3(1.65, 0.14, 0.5), 0.05, seat_col, 6)
-	inr.add_rounded_box(Transform3D(Basis(Vector3.RIGHT, 0.12), Vector3(0, 1.1, 0.92)), Vector3(1.65, 0.66, 0.12), 0.05, seat_col, 6)
-	parts["interior"] = inr
-	var gl := MeshBuilder.new()
-	_glass2(gl, Vector3(-0.88, 1.18, -1.36), Vector3(-0.84, 1.83, -0.73), Vector3(0.84, 1.83, -0.73), Vector3(0.88, 1.18, -1.36))
-	_glass2(gl, Vector3(0.86, 1.5, 2.43), Vector3(0.84, 1.82, 2.3), Vector3(-0.84, 1.82, 2.3), Vector3(-0.86, 1.5, 2.43))
-	for sx: float in [-1.0, 1.0]:
-		_glass2(gl, Vector3(sx * 0.95, 1.2, 1.03), Vector3(sx * 0.95, 1.2, 2.15), Vector3(sx * 0.9, 1.82, 2.15), Vector3(sx * 0.9, 1.82, 1.03))
-	parts["glass"] = gl
-	var df := _door(1.08, 0.74, 1.4, 0.52, 0.0)
-	var dbk := _door(1.12, 0.74, 1.4, 0.0, 0.0)
-	_add_doors(parts, SPECS["family"]["doors"], [df, df, dbk, dbk])
-	parts["steering"] = _steering_mesh()
-	parts["wheel"] = _wheel_mesh(0.39, 0.27, Color(0.85, 0.86, 0.88))
-	var lod := MeshBuilder.new()
-	lod.add_box(Transform3D(Basis(), Vector3(0, 0.72, -1.92)), Vector3(1.88, 0.62, 1.06), paint_c, 1)
-	lod.add_box(Transform3D(Basis(), Vector3(0, 0.8, 0.3)), Vector3(1.9, 0.78, 3.5), paint_c, 1)
-	lod.add_box(Transform3D(Basis(), Vector3(0, 1.5, 0.45)), Vector3(1.8, 0.66, 3.6), white, 7)
-	lod.add_box(Transform3D(Basis(), Vector3(0, 1.86, 0.42)), Vector3(1.76, 0.1, 3.5), paint_c, 1)
-	for sx: float in [-0.62, 0.62]:
-		lod.add_box(Transform3D(Basis(), Vector3(sx, 0.86, -2.43)), Vector3(0.4, 0.2, 0.06), white, 3)
-	_lod_wheels(lod, SPECS["family"])
-	parts["lod"] = lod
-	return parts
+func glass_mat() -> ShaderMaterial:
+	return _gmat

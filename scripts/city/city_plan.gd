@@ -39,6 +39,7 @@ var boat_spots: Array[Dictionary] = []      ## {"kind": "yacht"/"jetski", "pos":
 var beach_items: Array[Dictionary] = []     ## Liegen, Schirme, Handtücher, Türme ... {"type", "pos", "yaw", "col"}
 var beach_guests: Array[Dictionary] = []    ## Badegäste {"pose", "pos", "yaw", "seed", ...}
 var extra_ped_paths: Array[PackedVector3Array] = []   ## zusätzliche Fußwege (Promenaden)
+var workshops: Array[Dictionary] = []       ## Werkstattgaragen (Gebäude-Einträge)
 
 
 func _init() -> void:
@@ -56,6 +57,7 @@ func generate() -> void:
 	_rasterize_roads()
 	_place_special_sites()
 	_place_lots()
+	_place_workshops()
 	_choose_home()
 	_choose_neighbor_home()
 	_rasterize_plots()
@@ -249,7 +251,13 @@ func _area_free(pos: Vector3, yaw: float, w: float, d: float, min_clear: float, 
 	if hmax - hmin > max_slope_h:
 		return false
 	var grown := rect_corners(pos, yaw, w + gap, d + gap)
+	var reach := (maxf(w, d) + gap) * 0.75
 	for other in buildings:
+		# schneller Vorfilter (ändert das Ergebnis nicht)
+		var op: Vector3 = other["plot_pos"]
+		var om: float = maxf(float(other["plot_w"]), float(other["plot_d"])) * 0.75
+		if absf(op.x - pos.x) > reach + om or absf(op.z - pos.z) > reach + om:
+			continue
 		if _rects_overlap(grown, rect_corners(other["plot_pos"], other["yaw"], other["plot_w"], other["plot_d"])):
 			return false
 	return true
@@ -454,6 +462,61 @@ func _add_driveway(b: Dictionary) -> void:
 		elif String(b["type"]) == "villa":
 			pref = "sports" if rng.randf() < 0.5 else "family"
 		parking_spots.append({"pos": Vector3(p.x, pos.y, p.z), "yaw": yaw + PI, "home": false, "car": pref})
+
+
+## Werkstattgaragen in der Stadt verteilt: je Wunsch [Straße, Zielpunkt, Name] den freien Platz am
+## Straßenrand suchen, der dem Zielpunkt am nächsten liegt (Tor zur Straße, Vorplatz bis zum Gehweg).
+const WORKSHOP_WISHES := [
+	["Ringstraße", Vector2(-200, 125), "Schrauber-Werkstatt West"],
+	["Ringstraße", Vector2(176, 92), "Tuning-Werk Ost"],
+	["Ringstraße", Vector2(-40, 158), "Garage am Südring"],
+	["Leuchtturmweg", Vector2(250, 330), "Strand-Garage"],
+	["Ringstraße", Vector2(-190, -95), "Bergwerkstatt Nord"],
+]
+
+
+func _place_workshops() -> void:
+	var w := Workshop.W
+	var d := Workshop.D
+	var apron := Workshop.APRON
+	for wish in WORKSHOP_WISHES:
+		var target: Vector2 = wish[1]
+		var best := {}
+		var best_d := INF
+		for e in net.edges:
+			if e.name != wish[0]:
+				continue
+			var s := e.trim_a + 14.0
+			while s < e.length - e.trim_b - 14.0:
+				var c := net.point_at(e, s)
+				var dist := Vector2(c.x, c.z).distance_to(target)
+				if dist > 80.0 or dist > best_d:
+					s += 3.0
+					continue
+				var t := net.tangent_at(e, s)
+				for side: float in [-1.0, 1.0]:
+					var r := RoadNetwork.right_of(t) * side
+					var edge_dist := e.half_width + e.sidewalk
+					var plot_d := apron + d + 1.0
+					var center := c + r * (edge_dist + apron + d * 0.5)
+					var plot_pos := c + r * (edge_dist + plot_d * 0.5)
+					var front := -r
+					var yaw := atan2(front.x, front.z)
+					if not _area_free(center, yaw, w + 1.0, d + 0.6, 0.4, 3.2, 1.0):
+						continue
+					if not _area_free(plot_pos, yaw, w + 2.0, plot_d, -0.2, 3.6, 0.6):
+						continue
+					var y := c.y + RoadNetwork.CURB_H
+					center.y = y
+					plot_pos.y = y
+					best_d = dist
+					best = {"type": "workshop", "pos": center, "yaw": yaw, "w": w, "d": d, "y": y, "zone": "special",
+						"plot_pos": plot_pos, "plot_w": w + 2.0, "plot_d": plot_d, "seed": rng.randi(), "floors": 1,
+						"name": wish[2], "road_name": e.name, "edge": e.id, "s": s}
+				s += 3.0
+		if not best.is_empty():
+			buildings.append(best)
+			workshops.append(best)
 
 
 func _choose_home() -> void:

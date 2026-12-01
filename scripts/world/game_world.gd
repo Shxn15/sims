@@ -32,6 +32,7 @@ var pause_menu: PauseMenu
 var phone: Phone
 var restaurant: FastFoodRestaurant
 var restaurant_hud: RestaurantHud
+var workshop_menu: WorkshopMenu
 var autosave_enabled := true
 var _time_lapse := false
 var _autosave_timer := AUTOSAVE_INTERVAL
@@ -153,6 +154,17 @@ func _ready() -> void:
 	phone.name = "Handy"
 	phone.world = self
 	add_child(phone)
+
+	# Werkstätten: Menü öffnet sich, wenn man mit dem Auto hineinfährt
+	workshop_menu = WorkshopMenu.new()
+	workshop_menu.name = "WerkstattMenue"
+	workshop_menu.world = self
+	add_child(workshop_menu)
+	for ws in city.workshops:
+		ws.player = player
+		ws.car_ready.connect(func(w: Workshop, c: Car) -> void: workshop_menu.open(w, c))
+	for c in vehicles.cars:
+		c.damaged.connect(_on_car_damaged.bind(c))
 	_welcome.call_deferred()
 
 
@@ -309,8 +321,23 @@ func switch_to(index: int) -> void:
 	hud.toast("Du spielst jetzt: %s" % player.display_name(), Color(1.0, 0.92, 0.6))
 
 
+func _on_car_damaged(zone: String, amount: float, car: Car) -> void:
+	if car != _driven_car() or hud == null:
+		return
+	if amount > 0.25:
+		var names := {"front": "vorne", "rear": "hinten", "left": "links", "right": "rechts"}
+		hud.toast("Unfall! Dein Auto ist %s stark beschädigt – ab in die Werkstatt." % names.get(zone, ""), Color(1.0, 0.7, 0.55))
+
+
+func _driven_car() -> Car:
+	return player.vehicle as Car if player and player.is_driving() else null
+
+
 func _retarget(p: Player) -> void:
 	camera_rig.set_target(p)
+	if city:
+		for ws in city.workshops:
+			ws.player = p
 	vehicles.player = p
 	npcs.player = p
 	nav.player = p
@@ -323,6 +350,8 @@ func _retarget(p: Player) -> void:
 
 ## Positionen, Uhrzeit und Tag in die Spielstand-Daten übernehmen.
 func sync_to_data() -> void:
+	if vehicles and vehicles.home_car and is_instance_valid(vehicles.home_car):
+		Game.store_home_car(vehicles.home_car)
 	for s in sims + neighbors:
 		if s.data == null:
 			continue

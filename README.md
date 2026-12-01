@@ -1,33 +1,33 @@
-# Projekt Leben – Lebenssimulation (Version 0.3)
+# Projekt Leben – Lebenssimulation (Version 0.4 · „Auto-Update“)
 
 Eine Lebenssimulation im freundlichen Cartoon-Stil (inspiriert von Sims und GTA), gebaut mit der
-**Godot Engine 4.7.2**. Version 0.3 erweitert die Stadt Sonnental im Süden um das Strandviertel
-**„Sonnenstrand“** im Miami-/L.A.-Stil: breiter Sandstrand mit Badegästen, Palmenpromenade,
-Ozean-Boulevard mit Art-déco-Hotels, Yachthafen und ein großes Meer, auf dem man mit **Yachten und
-Jetskis** fahren kann. Dazu kommen **vier Autotypen**, **umfahrbare Laternen und Bäume**, die
-**Auto-App** (Auto zu sich rufen) und die **Kontakte-App** für Treffen: eingeladene Figuren folgen dir,
-fahren im Auto mit, kommen mit an Bord der Yacht und sitzen hinten auf dem Jetski.
+**Godot Engine 4.7.2**. Version 0.4 dreht sich ganz ums Auto: **komplett neue, detaillierte
+Automodelle** (fünf Typen), **fünf Werkstattgaragen** in der Stadt, in die man hineinfährt, um sein Auto
+zu **tunen** (Motor, Turbo, Getriebe, Bremsen, Fahrwerk, Reifen, Karosserie) und **umzugestalten**
+(Lack in vielen Farben und Lackarten, Felgen, Motorhauben, Front- und Heckschürzen, Spoiler, Schweller,
+Innenraum, Scheinwerferfarbe, Unterbodenbeleuchtung, Tönung). Autos haben jetzt **Werte**
+(Geschwindigkeit, Beschleunigung, Handling, Bremsen, Robustheit), können **kaputtgehen** (Kratzer,
+Beulen, abfallende Teile, Motorschaden) und werden in der Werkstatt **repariert**. Der **Kofferraum**
+lässt sich öffnen, und die **Reifengeräusche** beim Lenken wurden komplett überarbeitet.
 
-![Sonnenstrand mit Badegästen](docs/screenshots/beach.jpg)
+![Werkstatt-Menü: Spoiler](docs/screenshots/v04_menu_spoiler.jpg)
 
-| Ozean-Boulevard | Ozean-Boulevard bei Nacht | Palmenpromenade |
+| Fünf neue Automodelle | … von hinten | Werkstatt von außen |
 |---|---|---|
-| ![Boulevard](docs/screenshots/boulevard.jpg) | ![Nacht](docs/screenshots/boulevard_night.jpg) | ![Promenade](docs/screenshots/promenade.jpg) |
-| **Yachthafen** | **Zu zweit auf dem Jetski** | **Mit Gästen auf der Yacht** |
-| ![Hafen](docs/screenshots/harbor.jpg) | ![Jetski](docs/screenshots/jetski_duo.jpg) | ![Yacht](docs/screenshots/yacht_party.jpg) |
-| **Treffen: Freunde begleiten dich** | **Kontakte-App** | **Auto-App** |
-| ![Treffen](docs/screenshots/meeting.jpg) | ![Kontakte](docs/screenshots/phone_contacts.jpg) | ![Auto-App](docs/screenshots/phone_car.jpg) |
-| **Mitfahrer im Familienvan** | **Laterne umgefahren** | **Karte mit Strandviertel** |
-| ![Mitfahrer](docs/screenshots/car_passengers.jpg) | ![Umfahren](docs/screenshots/knock.jpg) | ![Karte](docs/screenshots/worldmap.jpg) |
-| **Badegäste auf den Liegen** | **Im Meer, Jetskis am Strand** | **Handy mit neuen Apps** |
-| ![Badegäste](docs/screenshots/beach_close.jpg) | ![Schwimmen](docs/screenshots/swim.jpg) | ![Apps](docs/screenshots/phone_apps.jpg) |
+| ![Aufstellung](docs/screenshots/v04_lineup.jpg) | ![Heck](docs/screenshots/v04_lineup_rear.jpg) | ![Werkstatt](docs/screenshots/v04_exterior.jpg) |
+| **Werkstatt innen** | **Motor tunen (Haube offen)** | **Lackfarbe wählen** |
+| ![Innen](docs/screenshots/v04_interior.jpg) | ![Motor](docs/screenshots/v04_menu_perf.jpg) | ![Lack](docs/screenshots/v04_menu_paint.jpg) |
+| **Felgen** | **Innenraum: Luxussitze** | **Unterbodenbeleuchtung** |
+| ![Felgen](docs/screenshots/v04_menu_rims.jpg) | ![Sitze](docs/screenshots/v04_menu_interior.jpg) | ![Neon](docs/screenshots/v04_menu_neon.jpg) |
+| **Getuntes Auto am Abend** | **Unfall: Beulen, Teile ab, Rauch** | **Frontschürze** |
+| ![Abend](docs/screenshots/v04_tuned_dusk.jpg) | ![Unfall](docs/screenshots/v04_crash.jpg) | ![Front](docs/screenshots/v04_menu_front.jpg) |
 
 ---
 
 ## Spiel starten (Windows)
 
 1. ZIP herunterladen und entpacken:
-   - aus dem Chat (`ProjektLeben-v0.3-Windows.zip`), **oder**
+   - aus dem Chat (`ProjektLeben-v0.4-Windows.zip`), **oder**
    - auf GitHub unter **Actions → Windows-Build → neuester Lauf → Artifacts → `ProjektLeben-Windows`**
      (wird bei jedem Push automatisch gebaut und getestet).
 2. `ProjektLeben.exe` starten.
@@ -39,7 +39,7 @@ fahren im Auto mit, kommen mit an Bord der Yacht und sitzen hinten auf dem Jetsk
 
 **Spielstand:** wird automatisch gespeichert (alle 2 Minuten, beim Verlassen und beim Schließen des
 Fensters) und zusätzlich mit **F5** bzw. im Pausemenü. Ort: `%APPDATA%\ProjektLeben\spielstand.json`.
-Spielstände aus Version 0.2 werden übernommen (Haushalt, Geld, Jobs); die Figuren starten wieder zu Hause.
+Spielstände aus Version 0.2/0.3 werden übernommen (Haushalt, Geld, Jobs, Standardauto); die Figuren starten wieder zu Hause.
 
 ## Steuerung
 
@@ -51,7 +51,8 @@ Spielstände aus Version 0.2 werden übernommen (Haushalt, Geld, Jobs); die Figu
 | Im Handy: **Pfeiltasten** / Maus · **Enter** / Klick | App bzw. Eintrag wählen · öffnen/ausführen |
 | Im Handy: **Rücktaste** · **Pfeil runter** / **Esc** | zurück · Handy weglegen |
 | **Tab** | Zwischen den Figuren des Haushalts wechseln |
-| **E** | Interagieren: Türen, Stempeluhr, Kasse, Küchenstationen, Tablett, Tische |
+| **E** | Interagieren: Türen, Stempeluhr, Kasse, Küchenstationen, Tablett, Tische · am Heck eines Autos: **Kofferraum** auf/zu |
+| **Werkstatt** | Mit dem Auto durchs Rolltor hineinfahren und anhalten – das Werkstatt-Menü öffnet sich |
 | **1 – 7** | Auswahl in der Küche (Getränk, Eissorte, Burger-Zutaten) |
 | **Rücktaste** | Küchen-Minispiel abbrechen |
 | **Shift** | Sprinten (auch beim Schwimmen) |
@@ -65,6 +66,82 @@ Spielstände aus Version 0.2 werden übernommen (Haushalt, Geld, Jobs); die Figu
 | **F5** | Schnellspeichern |
 | **F1** · **F3** · **F11** | Hilfe · FPS-Anzeige · Vollbild |
 | **Esc** | Pausemenü (Speichern, Haushalt bearbeiten, Grafik, Hauptmenü, Beenden) |
+
+## Neu in Version 0.4
+
+### Neue, detaillierte Automodelle
+- Alle Autos sind **komplett neu modelliert**: Die Karosserie entsteht aus vielen Querschnitten
+  (glatte, gewölbte Flächen statt Kisten) mit echten **Radläufen**, ausgestellten Kotflügeln,
+  Schulterlinie, Kabine mit **A/B/C-Säulen**, bündigen Scheiben und Zierleisten.
+- **Fünf Typen**: Kleinwagen (runder Fünftürer mit Heckklappe), **Sportwagen** (geschwungenes GT-Coupé
+  mit langer Haube und Fließheck), **neu: Supersportwagen** (flacher Keil mit Mittelmotor, Lufteinlässen
+  und **Scherentüren**), **Pickup-Truck** (hohe Haube, großer Chromgrill, Doppelkabine, Ladefläche,
+  Trittbretter, Kotflügelverbreiterungen) und **Familienvan** (große Glasfläche, Dachreling).
+- Details: Scheinwerfer mit Tagfahrlicht, Rückleuchten mit Rückfahr- und Blinkerfeld, dritte
+  Bremsleuchte, Kühlergrill mit Wabengitter, Kennzeichen mit EU-Feld und Schrift, Spiegel, Türgriffe,
+  Scheibenwischer, Tankdeckel, Auspuff, Antenne, Radhäuser.
+- **Räder**: Reifen mit Flanke und Profil, **10 Felgendesigns**, Bremsscheiben und Bremssättel hinter
+  den Speichen (größer mit besseren Bremsen).
+- **Innenraum**: Armaturenbrett mit leuchtenden Instrumenten und Bildschirm, Mittelkonsole mit
+  Schalthebel, Pedale, Türverkleidungen, Himmel, Teppich, Sitze.
+- **Türen, Motorhaube und Kofferraum/Heckklappe/Ladeklappe** sind eigene Teile mit Materialstärke.
+  **Kofferraum öffnen**: zu Fuß ans Heck stellen und **E** drücken (beim Pickup geht die Ladeklappe nach
+  unten auf, beim Supersportwagen die Motorabdeckung).
+
+### Werkstattgaragen
+- **Fünf Werkstätten** in der Stadt verteilt (auf der Karte als „Werkstatt“): Schrauber-Werkstatt West,
+  Tuning-Werk Ost, Garage am Südring, Strand-Garage und Bergwerkstatt Nord.
+- Gebäude mit rotem Ziegel, **Rolltor** (öffnet sich automatisch, wenn man davorsteht), Leuchtschrift.
+  Innen wie eine echte Werkstatt: hell gestrichene Ziegelwände mit Relief, Betonboden mit Sprenkeln und
+  Ölflecken, Leuchtstoffröhren, sechseckige Wandleuchten, Montagegrube mit Gitterrost, Schwerlastregal
+  mit Reifen, Spinde, Werkbank mit Lochwand und Werkzeug, Schraubstock, roter Werkzeugschrank,
+  Ölfässer, Schleifbock, Werkzeugwagen, Rangierwagenheber, Kompressor, Fenster, Uhr.
+- **Mit dem Auto hineinfahren und anhalten** → das Werkstatt-Menü öffnet sich. Beim Verlassen steht
+  das Auto gewendet am Tor.
+
+### Tuning (Leistung) und Werte
+- Jedes Auto hat Werte: **Höchstgeschwindigkeit, Beschleunigung, Handling, Bremsen, Robustheit**
+  (Balken im Menü, dazu km/h und 0–100-Zeit). Die Vorschau zeigt sofort, was ein Teil bringt
+  (grün = besser, rot = schlechter).
+- Teile in Stufen: **Motor** (4 Stufen), **Turbo** (mit Pfeifen und Abblasventil), **Getriebe**,
+  **Bremsen**, **Fahrwerk** (tiefer, weniger Seitenneigung, Fahrhilfe), **Reifen** (mehr Grip),
+  **Karosserie-Verstärkung** (weniger Schaden).
+- **Handling mit guten Teilen sehr gut**: Fahrwerk und Reifen erhöhen Grip, Lenkansprechen und
+  Stabilität (das Heck bricht kaum noch aus, das Auto liegt wie ein Brett).
+
+### Optik (Tuning)
+- **Lackfarbe**: 40 Farben plus eigene Farbe (Farbton/Sättigung/Helligkeit).
+- **Lackart**: Glanz, **Metallic** (funkelnde Partikel), **Perlmutt** (schimmert je nach Blickwinkel in
+  einer Effektfarbe), **Matt**, Seidenmatt, **Chrom**, Candy.
+- **Felgen** (10 Designs) und **Felgenfarbe** (Chrom, Schwarz, Gold, Gunmetal …), **Bremssättel**.
+- **Motorhaube** (Lüftungsschlitze, Lufthutze, Power-Dome, Carbon), **Frontschürze** (Sport-Lippe,
+  Rennsport-Splitter mit Canards, Offroad-Rammschutz mit Zusatzscheinwerfern), **Heckschürze & Auspuff**
+  (Sport-/Rennsport-Diffusor, Offroad-Heck mit Anhängerkupplung), **Spoiler** (Abrisskante,
+  Entenbürzel, GT-Flügel, Dachspoiler), **Seitenschweller** (Sport, Carbon).
+- **Innenraum**: Farbe, Bezug (Stoff, Leder, Alcantara, Carbon & Leder) und Sitze (Standard, Sportsitze,
+  Luxus gesteppt).
+- **Scheinwerferfarbe** (Halogen, Xenon, Eisblau, Gelb, Lila, Grün, Pink), **Unterbodenbeleuchtung** mit
+  9 Farben (leuchtet auf die Straße), **Scheibentönung**.
+- Alles kostet Geld (Preise im Menü). Ein Auto, in das man investiert, wird zum **eigenen Auto**
+  (Auto-App) und wird mit allen Teilen gespeichert.
+
+### Schaden & Reparatur
+- Bei Unfällen bekommt das Auto je nach Aufprallstelle **Kratzer**, abgeplatzten Lack, Schmutz,
+  **leichte oder starke Beulen** (die Karosserie verformt sich wirklich) und bei schweren Treffern
+  **fallen Teile ab**: Stoßstangen, Motorhaube, Spiegel, Spoiler, Heckklappe, Türen – sie bleiben auf
+  der Straße liegen. Scheiben bekommen Risse, ein Scheinwerfer fällt aus.
+- **Motorschaden**: weniger Leistung, das Auto raucht unter der Haube; starker Seitenschaden lässt das
+  Auto leicht ziehen.
+- **Reparatur** in jeder Werkstatt (Kosten nach Schaden): Beulen raus, Lack neu, Teile wieder dran.
+
+### Reifengeräusche beim Lenken überarbeitet
+- Das alte Quietschen war ein reiner Sinuston und klang piepsig. Neu: ein **rauschbasiertes
+  Reifenquietschen** (mehrere unruhige Gummi-Resonanzen, tiefer), dazu ein leises **Schieben** der Reifen
+  in schnellen Kurven und das **Abrollgeräusch** auf dem Asphalt.
+- Der Lenkwinkel wird nach Tempo und Reifengrip begrenzt: **normale Kurven quietschen nicht mehr** –
+  erst beim echten Driften (Handbremse) oder Blockieren. Bessere Reifen = engere Kurven bei Tempo.
+- Neue Werkstattklänge: Rolltor, Ratsche, Lackierpistole, Kasse, Leuchtstoffröhren-Brummen, klappernde
+  Teile, Turbo.
 
 ## Neu in Version 0.3
 
@@ -198,12 +275,18 @@ scripts/city/                   Stadtplan (city_layout.gd, city_plan.gd), Straß
                                 Strandviertel (coast_buildings.gd, beach_gen.gd), umfahrbare Laternen/Bäume
                                 (breakable_props.gd)
 scripts/npc/                    Fußgänger, Gehweg-Routen (ped_graph.gd), Badegäste (beach_life.gd)
-scripts/vehicle/                Fahrzeuge: vehicle.gd (Sitze, Insassen), Autos (4 Typen), Boote (Yacht, Jetski),
-                                vehicle_manager.gd (Parken, Detailstufen, Auto-App-Lieferung)
-scripts/ui/                     HUD, Hauptmenü, Charakter-Editor, Smartphone, Restaurant-HUD, Karte, Pausemenü
+scripts/vehicle/                Fahrzeuge: vehicle.gd (Sitze, Insassen), car.gd (Fahrphysik, Schaden), Boote (Yacht, Jetski),
+                                car_model.gd (Automodell, Türen/Kofferraum, Beulen), car_body_gen.gd (Karosserie-
+                                Generator), car_shapes.gd (Formdaten der 5 Typen), car_parts_gen.gd (Felgen, Reifen,
+                                Sitze, Tuning-Teile), car_tuning.gd (Teile, Preise, Werte, Spielstand), car_debris.gd,
+                                vehicle_manager.gd (Parken, Detailstufen, Auto-App-Lieferung, Kofferraum)
+scripts/workshop/workshop.gd    Werkstattgarage (Gebäude, Einrichtung, Rolltor, Einfahrt-Erkennung)
+scripts/ui/                     HUD, Hauptmenü, Charakter-Editor, Smartphone, Restaurant-HUD, Karte, Pausemenü,
+                                workshop_menu.gd (Werkstatt-Menü)
 scripts/world/                  game_world.gd (Spielszene, Figurenwechsel), Tag/Nacht, Navigation, Meer
                                 (ocean.gd, ocean_waves.gd), Treffen (meeting.gd)
-shaders/                        Himmel, Boden (mit Sand), Stadt, Figuren, Gras, Laub, Wasser
+shaders/                        Himmel, Boden (mit Sand), Stadt, Figuren, Gras, Laub, Wasser, Auto (Lackarten, Schaden),
+                                Autoglas, Werkstatt (Ziegel mit Relief, Beton, Rolltor ...)
 tests/                          automatische Tests + Screenshot-Tools (werden nicht exportiert)
 tools/setup_input.gd            schreibt die Tastenbelegung in project.godot
 ```
@@ -220,6 +303,8 @@ godot --headless --path . --fixed-fps 60 res://tests/ui_flow_test.tscn       # M
 godot --headless --path . --fixed-fps 60 res://tests/boat_test.tscn          # Strand, Jetski, Yacht, Schwimmen (22)
 godot --headless --path . --fixed-fps 60 res://tests/meeting_test.tscn       # Kontakte, Treffen, Mitfahrer, Auto-App,
                                                                               # Autotypen, Umfahren (38)
+godot --headless --path . --fixed-fps 60 res://tests/garage_test.tscn        # Werkstatt, Tuning, Schaden, Reparatur,
+                                                                              # Kofferraum, Reifengeräusche (50)
 ```
 
 Die Tests simulieren echte Tastendrücke – z. B. spielt `restaurant_test` eine komplette Schicht:
@@ -228,13 +313,18 @@ servieren, Gäste essen und räumen ab, Geld kassieren, ausstempeln. `meeting_te
 Kontakte-App zwei Figuren ein, fährt mit ihnen Auto, Jetski und Yacht, ruft das Auto per Auto-App und
 fährt eine Laterne und eine Palme um.
 
-Screenshots (brauchen eine Grafikausgabe): `res://tests/coast_shots.tscn -- --out=ORDNER`
+`garage_test` fährt mit dem Auto in eine Werkstatt, kauft Motor, Fahrwerk, Reifen, Lack, Felgen, Spoiler,
+Neon usw., prüft die Werte, fährt gegen eine Wand (Beulen, abgefallene Teile, Motorrauch), repariert,
+öffnet den Kofferraum und prüft, dass normale Kurven nicht mehr quietschen.
+
+Screenshots (brauchen eine Grafikausgabe): `res://tests/garage_shots.tscn -- --out=ORDNER` (Version 0.4),
+`res://tests/car_preview.tscn -- --out=ORDNER` (Automodelle im Fotostudio), `res://tests/coast_shots.tscn`
 (Version 0.3) und `res://tests/city_shots.tscn`.
 
 ### Windows-.exe bauen
 
 - **Automatisch:** GitHub Actions baut bei jedem Push (`.github/workflows/windows-build.yml`).
-  Ein Tag wie `v0.3` erzeugt zusätzlich ein GitHub-Release mit ZIP.
+  Ein Tag wie `v0.4` erzeugt zusätzlich ein GitHub-Release mit ZIP.
 - **Lokal:** In Godot *Editor → Export-Vorlagen verwalten* installieren, dann *Projekt → Exportieren →
   Windows Desktop*. Oder per Kommandozeile:
 
@@ -260,6 +350,16 @@ godot --headless --path . --export-release "Windows Desktop" build/windows/Proje
   fallende Kopie – das Auto kracht also nicht frontal gegen ein festes Hindernis.
 - **Detailstufen:** Gebäude- und Gelände-Chunks bekommen beim Laden automatisch LOD-Stufen, Badegäste
   und Fußgänger ebenfalls; Innenräume, Details, Bäume und Deko haben Sichtweiten.
+- **Automodelle (v0.4):** Die Karosserie ist ein Loft aus Querschnitten (Unterbau + Kabine). Jedes
+  Viereck wird einem Teil zugeordnet (Karosserie, Türen, Haube, Kofferraum, Stoßstangen, Glas); Teile
+  bekommen eine Innenseite und Kanten (Materialstärke). Meshes werden je Typ/Variante einmal erzeugt und
+  geteilt; jedes Auto hat ein eigenes Material (Lack, Licht, Schaden als Shader-Parameter).
+- **Beulen:** Beim Aufprall werden die Vertices der betroffenen Teile in einer Kopie des Meshes zur
+  Wagenmitte hin verschoben (weicher Abfall, leichtes Knittern) und die Normalen neu berechnet. Kratzer,
+  abgeplatzter Lack und Schmutz kommen aus dem Shader (Schaden je Zone). Abfallende Teile werden zu
+  Physik-Trümmern; die Reparatur stellt die Original-Meshes wieder her.
+- **Werte/Tuning:** `CarTuning.physics()` rechnet aus Typ, Teilen und Schaden die Fahrwerte; die
+  angezeigte Beschleunigung kommt aus einer kleinen Längsdynamik-Simulation (0–100 km/h).
 - Physik: Jolt Physics, 60 Hz mit Physik-Interpolation. Renderer: Forward+ (Windows: Direct3D 12).
 
 ## Lizenzen

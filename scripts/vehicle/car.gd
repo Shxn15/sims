@@ -13,22 +13,11 @@ const WHEEL_FR := 1
 const WHEEL_RL := 2
 const WHEEL_RR := 3
 
-## Fahrwerte je Typ (überschreiben die Standardwerte unten)
-const PHYSICS := {
-	"compact": {},
-	"sports": {"mass": 1320.0, "mount_height": 0.66, "ray_length": 0.74, "spring_k": 52000.0, "damper": 4300.0, "anti_roll": 26000.0,
-		"tire_grip": 1.6, "tire_grip_long": 1.62, "max_torque": 560.0, "final_drive": 3.3, "gear_ratios": [3.1, 2.15, 1.6, 1.25, 1.0, 0.82],
-		"top_speed": 76.0, "brake_force": 17500.0, "max_steer": 0.56, "steer_speed": 3.8, "com": Vector3(0.0, 0.36, 0.1),
-		"inertia": Vector3(1900.0, 2500.0, 560.0)},
-	"pickup": {"mass": 2150.0, "mount_height": 1.02, "ray_length": 1.12, "spring_k": 64000.0, "damper": 5600.0, "anti_roll": 26000.0,
-		"tire_grip": 1.18, "tire_grip_long": 1.25, "max_torque": 560.0, "final_drive": 3.7, "gear_ratios": [3.4, 2.2, 1.5, 1.14, 0.9],
-		"top_speed": 52.0, "brake_force": 21000.0, "max_steer": 0.6, "steer_speed": 2.9, "com": Vector3(0.0, 0.78, -0.2),
-		"inertia": Vector3(3600.0, 4300.0, 1100.0)},
-	"family": {"mass": 1750.0, "mount_height": 0.9, "ray_length": 0.98, "spring_k": 50000.0, "damper": 4100.0, "anti_roll": 20000.0,
-		"tire_grip": 1.24, "tire_grip_long": 1.3, "max_torque": 340.0, "final_drive": 3.7, "gear_ratios": [3.3, 2.05, 1.45, 1.12, 0.9],
-		"top_speed": 52.0, "brake_force": 16500.0, "max_steer": 0.6, "steer_speed": 3.1, "com": Vector3(0.0, 0.62, 0.05),
-		"inertia": Vector3(2700.0, 3200.0, 800.0)},
-}
+## Wie empfindlich die Typen auf Aufprall reagieren (Schaden)
+const FRAGILITY := {"compact": 1.0, "sports": 1.1, "super": 1.2, "pickup": 0.6, "family": 0.85}
+
+signal damaged(zone: String, amount: float)
+signal part_lost(part: String)
 
 @export_group("Fahrwerk")
 @export var mount_height := 0.8          ## Höhe des Federbein-Ansatzes über dem Ursprung
@@ -51,6 +40,18 @@ const PHYSICS := {
 @export var handbrake_grip := 0.42       ## Seitenhaftung hinten mit Handbremse
 @export var max_steer := 0.62            ## rad bei Schrittgeschwindigkeit
 @export var steer_speed := 3.2           ## rad/s
+@export var shift_time := 0.28           ## s
+@export var stability := 0.0             ## Fahrhilfe (Fahrwerk): 0..1
+@export var downforce := 0.35
+var pull := 0.0                          ## Lenkungszug durch Unfallschaden
+var drop := 0.0                          ## Tieferlegung (m)
+var protect := 0.0                       ## Schadensschutz (Karosserie)
+var tuning: CarTuning
+var damage_enabled := true
+var trunk_target := 0.0                  ## Kofferraum: 0 = zu, 1 = auf (animiert)
+var hood_target := 0.0
+var _pending_hit: Array = []
+var _smoke: CPUParticles3D
 
 const IDLE_RPM := 850.0
 const REDLINE := 6800.0
@@ -61,7 +62,8 @@ var wheel_r := 0.36
 var wheels: Array[Vector3] = []
 var sunk := false                        ## im Meer versunken (Motor aus)
 var steer_angle := 0.0
-var slip_amount := 0.0
+var slip_amount := 0.0                   ## starkes Rutschen (Quietschen): Drift, Handbremse, Blockieren
+var scrub_amount := 0.0                  ## leichtes Schieben der Reifen in schnellen Kurven
 var wheels_on_ground := 0
 
 var _comp: Array[float] = [0.0, 0.0, 0.0, 0.0]
@@ -108,22 +110,37 @@ func _init() -> void:
 ## Fahrwerte des Typs übernehmen (vor _ready aufrufen).
 func apply_kind(k: String) -> void:
 	kind = k if CarModel.SPECS.has(k) else "compact"
-	var ph: Dictionary = PHYSICS.get(kind, {})
-	for key in ph:
-		match key:
-			"mass":
-				mass = ph[key]
-			"com":
-				center_of_mass = ph[key]
-			"inertia":
-				inertia = ph[key]
-			"gear_ratios":
-				var arr: Array[float] = []
-				for g in ph[key]:
-					arr.append(float(g))
-				gear_ratios = arr
-			_:
-				set(key, ph[key])
+	if tuning == null or tuning.kind != kind:
+		tuning = CarTuning.create(kind, paint)
+	_apply_physics()
+
+
+## Komplette Konfiguration (Teile, Optik, Schaden) übernehmen.
+func apply_tuning(t: CarTuning) -> void:
+	tuning = t
+	kind = t.kind
+	paint = t.paint
+	_apply_physics()
+	if model:
+		model.apply_tuning(t)
+	if audio:
+		audio.turbo_level = t.level("turbo")
+
+
+func _apply_physics() -> void:
+	var ph := tuning.physics()
+	mass = ph["mass"]
+	center_of_mass = ph["com"]
+	inertia = ph["inertia"]
+	var arr: Array[float] = []
+	for g in ph["gear_ratios"]:
+		arr.append(float(g))
+	gear_ratios = arr
+	for key in ["mount_height", "spring_k", "damper", "anti_roll", "tire_grip", "tire_grip_long", "max_torque", "final_drive", "top_speed",
+			"brake_force", "max_steer", "steer_speed", "shift_time", "stability", "downforce", "pull", "drop", "protect"]:
+		set(key, ph[key])
+	# Federweg so, dass das Auto in Ruhe (minus Tieferlegung) auf dem Boden steht
+	ray_length = mount_height - drop + mass * 9.81 / (4.0 * spring_k)
 	var sp: Dictionary = CarModel.SPECS[kind]
 	wheel_r = sp["wheel_r"]
 	wheels.clear()
@@ -156,7 +173,10 @@ func _ready() -> void:
 	model = CarModel.new()
 	model.name = "Model"
 	add_child(model)
-	model.build(paint, kind)
+	tuning.paint = paint
+	model.build_tuned(tuning)
+	if tuning.is_damaged():
+		apply_saved_damage.call_deferred()
 	for cb in CarModel.SPECS[kind]["col"]:
 		var shape := BoxShape3D.new()
 		shape.size = cb[1]
@@ -190,6 +210,7 @@ func set_engine(on: bool) -> void:
 		audio.name = "Audio"
 		add_child(audio)
 	if audio:
+		audio.turbo_level = tuning.level("turbo") if tuning else 0
 		audio.set_running(on)
 	if not on:
 		throttle_in = 0.0
@@ -303,8 +324,13 @@ func _physics_process(delta: float) -> void:
 		_brake_light = move_toward(_brake_light, 1.0 if _brk > 0.1 else 0.0, delta * 10.0)
 		model.set_lights(lights, _brake_light, 1.0 if gear < 0 and driver != null else 0.0)
 	if audio:
-		audio.update_sound(rpm, _thr, absf(forward_speed), slip_amount, delta)
+		audio.update_sound(rpm, _thr, absf(forward_speed), slip_amount, scrub_amount, delta)
 		audio.set_horn(horn_in)
+	if not _pending_hit.is_empty():
+		var h := _pending_hit
+		_pending_hit = []
+		apply_hit(h[0], h[1], h[2])
+	_update_smoke()
 	# Ruhe -> wieder einfrieren (nur ohne Fahrer)
 	if driver == null:
 		if linear_velocity.length() < 0.15 and angular_velocity.length() < 0.15 and wheels_on_ground >= 3:
@@ -319,6 +345,12 @@ func _process(delta: float) -> void:
 	# Karosserie-Schwenk und Räder (visuell, pro Bild)
 	model.update_sway(-_accel_local.x if active else 0.0, _accel_local.z if active else 0.0, steer_in * minf(absf(forward_speed) / 8.0, 1.0), delta)
 	model.steer_visual = steer_angle
+	if absf(model.trunk_open - trunk_target) > 0.001:
+		var was := model.trunk_open
+		model.trunk_open = move_toward(model.trunk_open, trunk_target, delta * 1.6)
+		if was > 0.02 and model.trunk_open <= 0.02 and trunk_target == 0.0:
+			Game.play_sfx("car_door_close", global_position, -4.0, 1.15)
+	model.hood_open = move_toward(model.hood_open, hood_target, delta * 1.6)
 	model.update_parts(delta)
 
 
@@ -328,8 +360,16 @@ func rest_time() -> float:
 
 func _update_steering(delta: float) -> void:
 	var spd := absf(forward_speed)
-	var limit := max_steer * lerpf(1.0, 0.28, clampf(spd / 38.0, 0.0, 1.0))
+	var limit := max_steer * lerpf(1.0, 0.28 + 0.1 * stability, clampf(spd / 38.0, 0.0, 1.0))
+	# Lenkwinkel nach Tempo und Reifengrip begrenzen: Kurven ohne Rutschen (und Quietschen),
+	# solange man nicht die Handbremse zieht. Bessere Reifen/Fahrwerk = engere Kurven bei Tempo.
+	if not handbrake_in and spd > 3.0:
+		var wb := absf(wheels[WHEEL_RL].z - wheels[WHEEL_FL].z)
+		var a_max := tire_grip * 9.81 * (1.12 + 0.22 * stability)
+		limit = minf(limit, maxf(atan(wb * a_max / (spd * spd)), 0.035))
 	var target := clampf(steer_in, -1.0, 1.0) * limit
+	if driver != null and spd > 3.0:
+		target += pull
 	var rate := steer_speed * (1.6 if absf(target) < absf(steer_angle) else 1.0)
 	steer_angle = move_toward(steer_angle, target, rate * delta)
 
@@ -364,10 +404,10 @@ func _update_gearbox(delta: float) -> void:
 		if _shift_timer <= 0.0:
 			if engine_rpm > 5900.0 and gear < gear_ratios.size():
 				gear += 1
-				_shift_timer = 0.28
+				_shift_timer = shift_time
 			elif engine_rpm < 2300.0 and gear > 1:
 				gear -= 1
-				_shift_timer = 0.18
+				_shift_timer = shift_time * 0.65
 	elif gear == -1:
 		var engine_rpm2 := wheel_rpm * reverse_ratio * final_drive
 		rpm = lerpf(rpm, maxf(engine_rpm2, IDLE_RPM + _thr * 2000.0), 1.0 - exp(-12.0 * delta))
@@ -433,6 +473,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var arb_f := (_comp[WHEEL_FL] - _comp[WHEEL_FR]) * anti_roll
 	var arb_r := (_comp[WHEEL_RL] - _comp[WHEEL_RR]) * anti_roll
 	var slip_total := 0.0
+	var scrub_total := 0.0
 	var steer_basis := Basis(up, steer_angle)
 	for i in range(4):
 		if hits[i] == null:
@@ -469,9 +510,13 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		else:
 			var slip_angle := atan2(v_lat, absf(v_long))
 			f_lat = -grip * load * clampf(slip_angle / slip_peak, -1.0, 1.0)
-			if absf(slip_angle) > slip_peak * 1.6:
+			var ratio := absf(slip_angle) / slip_peak
+			var spd_f := clampf((absf(v_long) - 4.0) / 10.0, 0.0, 1.0)
+			if ratio > 1.6:
 				f_lat *= 0.88
-				slip_total += clampf((absf(slip_angle) - slip_peak * 1.6) * 3.0, 0.0, 1.0) * clampf(absf(v_long) / 8.0, 0.0, 1.0)
+			# Reifengeräusch: erst leichtes Schieben, echtes Quietschen nur beim Driften
+			scrub_total += clampf((ratio - 1.1) / 1.6, 0.0, 1.0) * spd_f * 0.25
+			slip_total += clampf((ratio - 2.6) / 2.0, 0.0, 1.0) * spd_f * 0.6
 		# Längskraft: Antrieb (Hinterräder), Bremse, Rollwiderstand, Motorbremse
 		var f_long := 0.0
 		if rear:
@@ -492,7 +537,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var total := Vector2(f_long, f_lat)
 		if total.length() > limit:
 			if rear and handbrake_in or absf(f_long) > limit * 0.98:
-				slip_total += clampf(absf(v_long) / 10.0, 0.0, 1.0) * 0.8
+				slip_total += clampf((absf(v_long) - 2.0) / 10.0, 0.0, 1.0) * 0.5
 			total = total.normalized() * limit
 		var force := up * spring + wf * total.x + ws * total.y
 		state.apply_force(force, offset)
@@ -507,8 +552,20 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 			state.apply_torque(-state.angular_velocity * mass * 1.2)
 	# Luftwiderstand + Abtrieb
 	var spd := vel.length()
-	state.apply_central_force(-vel * spd * 0.42 - up * spd * spd * 0.35)
+	state.apply_central_force(-vel * spd * 0.42 - up * spd * spd * downforce)
 	slip_amount = clampf(slip_total, 0.0, 1.0) if wheels_on_ground > 0 else 0.0
+	scrub_amount = clampf(scrub_total, 0.0, 1.0) if wheels_on_ground > 0 else 0.0
+	# Fahrhilfe (gutes Fahrwerk): Gierrate folgt der Lenkung, das Heck bricht kaum aus
+	if stability > 0.0 and wheels_on_ground >= 3 and not handbrake_in and absf(forward_speed) > 4.0:
+		var wheelbase := absf(wheels[WHEEL_RL].z - wheels[WHEEL_FL].z)
+		var yaw_rate := state.angular_velocity.dot(up)
+		var want := forward_speed * tan(steer_angle) / maxf(wheelbase, 1.0)
+		var err := yaw_rate - want
+		state.apply_torque(-up * clampf(err, -1.5, 1.5) * inertia.y * 3.2 * stability)
+		# Seitliches Wegrutschen dämpfen
+		var right := xf.basis.x
+		var v_side := vel.dot(right)
+		state.apply_central_force(-right * v_side * mass * 0.9 * stability)
 	# In der Luft: sanft ausrichten, damit Sprünge nicht im Überschlag enden
 	if wheels_on_ground == 0:
 		_air_time += dt
@@ -520,11 +577,20 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	# Aufprall erkennen (für Sound/Kamera)
 	if _impact_cooldown <= 0.0:
 		var strongest := 0.0
+		var total := 0.0
+		var hit_pos := Vector3.ZERO
+		var hit_n := Vector3.ZERO
 		for c in range(state.get_contact_count()):
-			strongest = maxf(strongest, state.get_contact_impulse(c).length())
-		if strongest > 2600.0:
+			var imp := state.get_contact_impulse(c).length()
+			total += imp
+			if imp > strongest:
+				strongest = imp
+				hit_pos = state.get_contact_local_position(c)
+				hit_n = state.get_contact_local_normal(c)
+		if total > 2600.0:
 			_impact_cooldown = 0.45
-			impact.emit.call_deferred(strongest)
+			impact.emit.call_deferred(total)
+			_pending_hit = [hit_pos, hit_n, total]
 	# Auf dem Dach? -> nach kurzer Zeit automatisch aufrichten
 	if up.y < 0.25 and spd < 2.0:
 		_flip_timer += dt
@@ -548,3 +614,180 @@ func place(pos: Vector3, yaw: float) -> void:
 	super.place(pos, yaw)
 	_prev_velocity = Vector3.ZERO
 	sunk = false
+
+
+# ============================================================================================
+# Schaden
+# ============================================================================================
+
+## Aufprall an einem Punkt (Welt) mit Kontaktnormale und Impuls -> Zonenschaden, Beule, abfallende Teile.
+func apply_hit(pos: Vector3, _normal: Vector3, impulse: float) -> void:
+	if not damage_enabled or tuning == null or model == null:
+		return
+	var local := global_transform.affine_inverse() * pos
+	var sp: Dictionary = CarModel.SPECS[kind]
+	var hl: float = sp["half_l"]
+	var hw: float = sp["half_w"]
+	var zone := ""
+	if absf(local.z) / hl > absf(local.x) / hw * 0.8:
+		zone = "front" if local.z < 0.0 else "rear"
+	else:
+		zone = "left" if local.x < 0.0 else "right"
+	var amount := (impulse - 2400.0) / (mass * 21.0) * (1.0 - protect) * float(FRAGILITY.get(kind, 1.0))
+	amount = clampf(amount, 0.0, 0.7)
+	if amount < 0.012:
+		return
+	tuning.damage[zone] = minf(float(tuning.damage[zone]) + amount, 1.0)
+	if zone == "front" and kind != "super":
+		tuning.engine_damage = minf(tuning.engine_damage + amount * 0.5, 1.0)
+	elif zone == "rear" and kind == "super":
+		tuning.engine_damage = minf(tuning.engine_damage + amount * 0.5, 1.0)
+	# Beule: zur Wagenmitte hin eindrücken
+	var p := local
+	p.x = clampf(p.x, -hw, hw)
+	p.z = clampf(p.z, -hl, hl)
+	p.y = clampf(p.y, 0.25, float(sp["pivot"].y) + 0.6)
+	var inward := Vector3(-p.x * 0.6, -0.15, -p.z) if zone == "front" or zone == "rear" else Vector3(-p.x, -0.1, -p.z * 0.2)
+	model.deform(p, inward.normalized(), clampf(amount * 0.32, 0.015, 0.2), clampf(0.38 + amount * 0.9, 0.38, 0.95))
+	_check_detach(zone, amount)
+	model._apply_params()
+	_apply_physics()
+	damaged.emit(zone, amount)
+
+
+func _check_detach(zone: String, amount: float) -> void:
+	var d := float(tuning.damage[zone])
+	var cands: Array = []
+	match zone:
+		"front":
+			if d > 0.5 and amount > 0.1:
+				cands.append("bumper_f")
+			if d > 0.88 and amount > 0.18:
+				cands.append("hood")
+		"rear":
+			if d > 0.5 and amount > 0.1:
+				cands.append("bumper_r")
+			if d > 0.6 and amount > 0.08:
+				cands.append("spoiler")
+			if d > 0.92 and amount > 0.2:
+				cands.append("trunk")
+		"left", "right":
+			var s := "l" if zone == "left" else "r"
+			if d > 0.28 and amount > 0.05:
+				cands.append("mirror_" + s)
+			if d > 0.93 and amount > 0.25:
+				cands.append("door_0" if zone == "left" else "door_1")
+	for part in cands:
+		if part in tuning.lost_parts or model.part_node(part) == null:
+			continue
+		if part == "spoiler" and tuning.spoiler == 0:
+			continue
+		if randf() < 0.75:
+			lose_part(part)
+
+
+func lose_part(part: String, spawn_debris := true) -> void:
+	if part in tuning.lost_parts:
+		return
+	if spawn_debris and is_inside_tree():
+		CarDebris.spawn(self, part)
+	tuning.lost_parts.append(part)
+	model.set_part_lost(part, true)
+	part_lost.emit(part)
+	Game.play_sfx("part_fall", global_position, -2.0, randf_range(0.9, 1.1))
+
+
+## Gespeicherten Schaden sichtbar machen (Beulen je Zone, fehlende Teile)
+func apply_saved_damage() -> void:
+	if model == null:
+		return
+	var sp: Dictionary = CarModel.SPECS[kind]
+	var hl: float = sp["half_l"]
+	var hw: float = sp["half_w"]
+	var y := float(sp["pivot"].y)
+	var spots := {"front": [Vector3(hw * 0.4, y, -hl), Vector3(0, 0, 1)], "rear": [Vector3(-hw * 0.3, y, hl), Vector3(0, 0, -1)],
+		"left": [Vector3(-hw, y, 0.3), Vector3(1, 0, 0)], "right": [Vector3(hw, y, -0.2), Vector3(-1, 0, 0)]}
+	for z in CarTuning.ZONES:
+		var d := float(tuning.damage[z])
+		if d > 0.06:
+			model.deform(spots[z][0], spots[z][1], clampf(d * 0.16, 0.01, 0.16), 0.5 + d * 0.4)
+	for part in tuning.lost_parts:
+		model.set_part_lost(part, true)
+	model._apply_params()
+
+
+## Reparatur in der Werkstatt
+func repair() -> void:
+	tuning.repair()
+	if model:
+		model.restore()
+	_apply_physics()
+	for d in get_tree().get_nodes_in_group("car_debris"):
+		if d.get_meta("car_id", 0) == get_instance_id():
+			d.queue_free()
+
+
+func _update_smoke() -> void:
+	var e := tuning.engine_damage if tuning else 0.0
+	if e < 0.35:
+		if _smoke:
+			_smoke.emitting = false
+		return
+	if _smoke == null:
+		_smoke = CPUParticles3D.new()
+		_smoke.name = "Rauch"
+		var sp: Dictionary = CarModel.SPECS[kind]
+		var z := -float(sp["half_l"]) * 0.7 if kind != "super" else float(sp["half_l"]) * 0.6
+		_smoke.position = Vector3(0, float(sp["pivot"].y) + 0.35, z)
+		_smoke.amount = 40
+		_smoke.lifetime = 2.2
+		_smoke.local_coords = false
+		_smoke.direction = Vector3.UP
+		_smoke.spread = 25.0
+		_smoke.initial_velocity_min = 0.6
+		_smoke.initial_velocity_max = 1.4
+		_smoke.gravity = Vector3(0, 0.35, 0)
+		_smoke.damping_min = 0.4
+		_smoke.damping_max = 0.8
+		_smoke.scale_amount_min = 0.5
+		_smoke.scale_amount_max = 1.1
+		var curve := Curve.new()
+		curve.add_point(Vector2(0, 0.3))
+		curve.add_point(Vector2(1, 1.6))
+		_smoke.scale_amount_curve = curve
+		var grad := Gradient.new()
+		grad.set_color(0, Color(0.35, 0.35, 0.36, 0.55))
+		grad.set_color(1, Color(0.5, 0.5, 0.52, 0.0))
+		_smoke.color_ramp = grad
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.5, 0.5)
+		var m := StandardMaterial3D.new()
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		m.vertex_color_use_as_albedo = true
+		m.albedo_texture = _smoke_texture()
+		qm.material = m
+		_smoke.mesh = qm
+		add_child(_smoke)
+	_smoke.emitting = active or driver != null
+	_smoke.speed_scale = lerpf(0.6, 1.4, clampf((e - 0.3) / 0.7, 0.0, 1.0))
+
+
+static var _smoke_tex: Texture2D
+
+
+static func _smoke_texture() -> Texture2D:
+	if _smoke_tex == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))
+		var gt := GradientTexture2D.new()
+		gt.gradient = g
+		gt.fill = GradientTexture2D.FILL_RADIAL
+		gt.fill_from = Vector2(0.5, 0.5)
+		gt.fill_to = Vector2(1.0, 0.5)
+		gt.width = 64
+		gt.height = 64
+		_smoke_tex = gt
+	return _smoke_tex

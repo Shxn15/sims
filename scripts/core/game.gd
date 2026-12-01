@@ -9,11 +9,11 @@ enum Gender { MALE, FEMALE }
 enum Quality { LOW, MEDIUM, HIGH, ULTRA }
 
 const GAME_TITLE := "Projekt Leben"
-const GAME_VERSION := "v0.3"
+const GAME_VERSION := "v0.4"
 const QUALITY_NAMES: Array[String] = ["Niedrig", "Mittel", "Hoch", "Ultra"]
 const SETTINGS_PATH := "user://einstellungen.cfg"
 const SAVE_PATH := "user://spielstand.json"
-const SAVE_VERSION := 3
+const SAVE_VERSION := 4
 const MAX_SIMS := 6
 const START_MONEY := 25000          ## 250,00 € Startkapital pro Figur
 
@@ -35,6 +35,7 @@ var neighbors: Array[SimData] = []
 ## Standardauto des Haushalts (Auto-App)
 var home_car_kind := "compact"
 var home_car_paint := Color(0.18, 0.78, 0.86)
+var home_car_tuning: Dictionary = {}     ## Tuning/Optik/Schaden des Standardautos (CarTuning.to_dict)
 ## Weltzustand, mit dem das nächste Spiel startet (aus dem Spielstand)
 var world_time := 9.0
 var world_day := 1
@@ -213,6 +214,27 @@ func new_household(sims: Array[SimData]) -> void:
 	neighbors = default_neighbors()
 	home_car_kind = "compact"
 	home_car_paint = Color(0.18, 0.78, 0.86)
+	home_car_tuning = {}
+
+
+## Standardauto übernehmen (Typ, Farbe, Tuning)
+func store_home_car(car: Node) -> void:
+	if car == null or not "tuning" in car or car.tuning == null:
+		return
+	home_car_kind = car.kind
+	home_car_paint = car.tuning.paint
+	home_car_tuning = car.tuning.to_dict()
+
+
+## Konfiguration für das Standardauto (aus dem Spielstand oder Serie)
+func home_tuning() -> CarTuning:
+	if not home_car_tuning.is_empty() and str(home_car_tuning.get("kind", "")) == home_car_kind:
+		var t := CarTuning.from_dict(home_car_tuning)
+		t.paint = home_car_paint
+		return t
+	var t2 := CarTuning.create(home_car_kind, home_car_paint)
+	t2.plate = "SO-NN %d" % (100 + randi() % 900)
+	return t2
 
 
 ## Familie Sommer: drei Nachbarn im Strandviertel (immer gleich aussehend).
@@ -268,7 +290,7 @@ func save_game(world: Node = null) -> bool:
 	var data := {
 		"version": SAVE_VERSION, "game": GAME_VERSION, "saved_at": Time.get_unix_time_from_system(),
 		"day": world_day, "time": world_time, "active": active_sim, "sims": sims, "neighbors": nb,
-		"home_car": {"kind": home_car_kind, "paint": home_car_paint.to_html(false)},
+		"home_car": {"kind": home_car_kind, "paint": home_car_paint.to_html(false), "tuning": home_car_tuning},
 	}
 	var dir := save_path.get_base_dir()
 	if dir != "" and not DirAccess.dir_exists_absolute(dir):
@@ -324,6 +346,7 @@ func load_game() -> bool:
 	var hc: Variant = info.get("home_car", {})
 	home_car_kind = "compact"
 	home_car_paint = Color(0.18, 0.78, 0.86)
+	home_car_tuning = {}
 	if hc is Dictionary:
 		var k := str((hc as Dictionary).get("kind", "compact"))
 		if CarModel.SPECS.has(k):
@@ -331,6 +354,8 @@ func load_game() -> bool:
 		var pc := str((hc as Dictionary).get("paint", ""))
 		if Color.html_is_valid(pc):
 			home_car_paint = Color.html(pc)
+		var tu: Variant = (hc as Dictionary).get("tuning", {})
+		home_car_tuning = tu if tu is Dictionary else {}
 	return true
 
 

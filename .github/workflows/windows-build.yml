@@ -50,7 +50,7 @@ jobs:
           chmod +x ~/godot-bin/godot
           ~/godot-bin/godot --headless --path . --import || true
 
-      - name: Tests (Bewegung, Auto, Karte, Fastfood-Job, Haushalt, Menü/Speichern, Boote, Treffen)
+      - name: Tests (Bewegung, Auto, Karte, Fastfood-Job, Haushalt, Menü/Speichern, Boote, Treffen, Werkstatt)
         run: |
           G="$HOME/godot-bin/godot --headless --path . --fixed-fps 60 --quit-after 100000"
           $G res://tests/test_runner.tscn
@@ -62,6 +62,7 @@ jobs:
           $G res://tests/ui_flow_test.tscn
           $G res://tests/boat_test.tscn
           $G res://tests/meeting_test.tscn
+          $G res://tests/garage_test.tscn
 
       - name: Windows-Export
         run: |

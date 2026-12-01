@@ -13,6 +13,7 @@ var doors: Array[Door] = []
 var player: Node3D
 var restaurant: FastFoodRestaurant
 var breakables: BreakableProps
+var workshops: Array[Workshop] = []
 
 var _bodies: Array[RID] = []
 var _shapes: Array[RID] = []
@@ -51,6 +52,7 @@ func _ready() -> void:
 	_instantiate_labels()
 	_build_world_limits()
 	_instantiate_restaurant()
+	_instantiate_workshops()
 	park = TestLevel.new()
 	park.name = "ParkourPark"
 	park.park_mode = true
@@ -438,6 +440,20 @@ func _instantiate_restaurant() -> void:
 			add_child(restaurant)
 			restaurant.global_transform = FastFoodLayout.building_transform(float(b["y"]))
 			return
+
+
+## Werkstattgaragen (eigene Knoten mit Rolltor, Licht und Einfahrt-Erkennung)
+func _instantiate_workshops() -> void:
+	for b in plan.buildings:
+		if b["type"] != "workshop":
+			continue
+		var ws := Workshop.new()
+		ws.title = String(b.get("name", "Werkstatt"))
+		ws.name = "Werkstatt_%d" % workshops.size()
+		var p: Vector3 = b["pos"]
+		ws.transform = Transform3D(Basis(Vector3.UP, float(b["yaw"])), Vector3(p.x, float(b["y"]), p.z))
+		add_child(ws)
+		workshops.append(ws)
 
 
 ## Unsichtbare Grenzen: an Land die Stadtgrenze, auf dem Meer ein großes Rechteck für Boote.
